@@ -1,0 +1,244 @@
+class ShiftAudio {
+  constructor() {
+    this.context = null;
+    this.volume = 0.55;
+    this.muted = false;
+    this.gentle = false;
+    this.paused = true;
+    this.voices = new Map();
+    this.voiceTicket = 0;
+    this.voiceSource = null;
+    this.assetRoot = new URL("assets/", document.baseURI);
+  }
+
+  unlock() {
+    try {
+      if (!this.context) this.setup();
+      if (this.context?.state === "suspended") this.context.resume().catch(() => {});
+    } catch {
+      this.context = null;
+    }
+  }
+
+  setup() {
+    const AudioClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioClass) return;
+
+    const ctx = this.context = new AudioClass();
+    this.master = ctx.createGain();
+    this.master.gain.value = 0;
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -13;
+    limiter.knee.value = 14;
+    limiter.ratio.value = 7;
+    limiter.attack.value = 0.004;
+    limiter.release.value = 0.25;
+    this.master.connect(limiter).connect(ctx.destination);
+
+    this.staticBuffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const white = this.staticBuffer.getChannelData(0);
+    for (let i = 0; i < white.length; i++) white[i] = Math.random() * 2 - 1;
+
+    this.rain = ctx.createGain();
+    this.rain.gain.value = 0.22;
+    const rainSource = ctx.createBufferSource();
+    rainSource.buffer = this.staticBuffer;
+    rainSource.loop = true;
+    const rainFilter = this.rainFilter = ctx.createBiquadFilter();
+    rainFilter.type = "bandpass";
+    rainFilter.frequency.value = 990;
+    rainFilter.Q.value = 0.47;
+    rainSource.connect(rainFilter).connect(this.rain).connect(this.master);
+    rainSource.start();
+
+    this.hum = ctx.createGain();
+    this.hum.gain.value = 0.026;
+    for (const hz of [47.5, 49.3, 96]) {
+      const motor = ctx.createOscillator();
+      const strength = ctx.createGain();
+      motor.type = hz === 96 ? "triangle" : "sine";
+      motor.frequency.value = hz;
+      strength.gain.value = hz === 96 ? 0.2 : 0.46;
+      motor.connect(strength).connect(this.hum);
+      motor.start();
+    }
+    this.hum.connect(this.master);
+  }
+
+  mix({ volume = this.volume, muted = this.muted, gentle = this.gentle, paused = this.paused } = {}) {
+    Object.assign(this, { volume, muted, gentle, paused });
+    if (!this.context) return;
+
+    const now = this.context.currentTime;
+    const level = muted || paused ? 0 : volume * 0.72;
+    this.master.gain.setTargetAtTime(level, now, 0.018);
+    if (muted || paused) this.stopVoice();
+  }
+
+  room(index, phase) {
+    if (!this.context) return;
+    const now = this.context.currentTime;
+    this.rain.gain.setTargetAtTime([0.22, 0.12, 0.09, 0.072][index], now, 0.38);
+    this.rainFilter.frequency.setTargetAtTime([920, 710, 430, 540][index], now, 0.31);
+    this.hum.gain.setTargetAtTime(0.029 + index * 0.014 + phase * 0.006, now, 0.57);
+  }
+
+  connect(node, pan) {
+    const panner = this.context.createStereoPanner();
+    panner.pan.value = pan;
+    node.connect(panner).connect(this.master);
+  }
+
+  tone({ start, end = start, duration = 0.2, amount = 0.14, delay = 0, pan = 0, type = "sine" }) {
+    const ctx = this.context;
+    const now = ctx.currentTime + delay;
+    const oscillator = ctx.createOscillator();
+    const gain = ctx.createGain();
+    oscillator.type = type;
+    oscillator.frequency.setValueAtTime(start, now);
+    oscillator.frequency.exponentialRampToValueAtTime(end, now + duration);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(amount, now + Math.min(0.036, duration / 3));
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    oscillator.connect(gain);
+    this.connect(gain, pan);
+    oscillator.start(now);
+    oscillator.stop(now + duration + 0.01);
+  }
+
+  noise({ hz = 1000, q = 1, duration = 0.36, attack = 0.018, amount = 0.2, delay = 0, pan = 0 }) {
+    const ctx = this.context;
+    const now = ctx.currentTime + delay;
+    const source = ctx.createBufferSource();
+    source.buffer = this.staticBuffer;
+    const band = ctx.createBiquadFilter();
+    band.type = "bandpass";
+    band.frequency.value = hz;
+    band.Q.value = q;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(amount, now + Math.min(attack, duration * 0.7));
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    source.connect(band).connect(gain);
+    this.connect(gain, pan);
+    source.start(now, Math.random() * 0.5);
+    source.stop(now + duration + 0.01);
+  }
+
+  effect(name) {
+    if (!this.context || this.muted || this.paused) return;
+
+    switch (name) {
+      case "switch":
+        this.tone({ start: 370, end: 156, duration: 0.09, amount: 0.051, type: "triangle" });
+        this.noise({ hz: 2600, duration: 0.08, amount: 0.091 });
+        break;
+      case "confirm":
+        this.tone({ start: 510, end: 540, amount: 0.065, duration: 0.1 });
+        this.tone({ start: 675, amount: 0.045, duration: 0.11, delay: 0.105 });
+        break;
+      case "knock":
+        for (const [delay, amount] of [[0, 0.23], [0.19, 0.16], [0.56, 0.29]]) {
+          this.tone({ start: 105, end: 48, duration: 0.29, amount, delay, pan: 0.74 });
+          this.noise({ hz: 310, duration: 0.17, amount: amount * 1.5, delay, pan: 0.74 });
+        }
+        break;
+      case "footsteps":
+        for (const [i, delay] of [0, 0.49, 0.92, 1.29].entries()) {
+          this.noise({ hz: 270 + i * 22, q: 1.5, duration: 0.26, amount: 0.105 + i * 0.04, delay, pan: i / 2 - 0.87 });
+          this.tone({ start: 67 + i * 7, end: 46, duration: 0.23, amount: 0.11, delay, pan: i / 2 - 0.87 });
+        }
+        break;
+      case "breath":
+        this.noise({ hz: 530, q: 0.85, duration: 1.15, attack: 0.32, amount: 0.26, pan: -0.78 });
+        this.noise({ hz: 1200, duration: 0.72, attack: 0.19, amount: 0.13, delay: 0.61, pan: 0.47 });
+        break;
+      case "chime":
+        this.tone({ start: 396, end: 392, duration: 0.64, amount: 0.14, type: "triangle" });
+        this.tone({ start: 294, end: 252, duration: 0.78, delay: 0.27, amount: 0.15, type: "triangle" });
+        this.tone({ start: 602, end: 586, duration: 0.68, delay: 0.25, amount: 0.041 });
+        break;
+      case "line":
+        this.noise({ hz: 1850, q: 2.6, duration: 0.36, amount: 0.23 });
+        this.tone({ start: 720, end: 310, duration: 0.21, amount: 0.071, type: "triangle" });
+        break;
+      case "power":
+        this.noise({ hz: 180, q: 1.5, duration: 0.52, amount: 0.29 });
+        this.tone({ start: 56, end: 26, duration: 0.75, amount: 0.31, type: "triangle" });
+        break;
+    }
+  }
+
+  sting(form) {
+    if (!this.context || this.muted || this.paused) return;
+    const tones = {
+      lunge: [198, 47, 1730, -0.23],
+      shutter: [335, 71, 2540, 0.44],
+      mask: [113, 33, 920, -0.38],
+      doorway: [65, 37, 495, 0.16],
+      broadcast: [485, 98, 2230, 0.67],
+      breach: [247, 35, 1630, 0],
+      squeeze: [610, 62, 3100, -0.55],
+    };
+    const [start, end, hz, pan] = tones[form];
+    const level = this.gentle ? 0.19 : 1;
+    const slow = form === "doorway";
+    const delay = slow ? 0.33 : 0;
+    this.noise({ hz, q: 1.3, duration: 0.56, amount: 0.67 * level, pan, delay });
+    this.tone({ start, end, duration: 0.63, amount: 0.38 * level, type: "triangle", delay });
+    this.tone({ start: hz * 0.54, end: hz * 0.24, duration: 0.26, amount: 0.085 * level, type: "sawtooth", pan: -pan, delay: delay + 0.036 });
+    this.noise({ hz: 298, q: 1.1, duration: 0.36, delay: delay + 0.1, amount: 0.43 * level, pan: -pan });
+  }
+
+  loadVoice(name) {
+    if (!this.context) return Promise.resolve(null);
+    if (!this.voices.has(name)) {
+      const load = fetch(new URL(name + ".mp3", this.assetRoot))
+        .then((response) => {
+          if (!response.ok) throw new Error("Intercom recording unavailable");
+          return response.arrayBuffer();
+        })
+        .then((bytes) => this.context.decodeAudioData(bytes))
+        .catch(() => null);
+      this.voices.set(name, load);
+    }
+    return this.voices.get(name);
+  }
+
+  async speak(name, pan = 0) {
+    this.stopVoice();
+    if (!this.context || this.muted || this.paused) return false;
+
+    const ticket = this.voiceTicket;
+    this.effect("line");
+    const buffer = await this.loadVoice(name);
+    if (ticket !== this.voiceTicket || !buffer) return false;
+
+    const voice = this.context.createBufferSource();
+    voice.buffer = buffer;
+    const band = this.context.createBiquadFilter();
+    band.type = "bandpass";
+    band.frequency.value = 1450;
+    band.Q.value = 0.82;
+    const gain = this.context.createGain();
+    gain.gain.value = this.gentle ? 0.65 : 0.9;
+    voice.connect(band).connect(gain);
+    this.connect(gain, pan);
+    this.voiceSource = voice;
+    voice.onended = () => {
+      if (this.voiceSource === voice) this.voiceSource = null;
+    };
+    voice.start();
+    return true;
+  }
+
+  stopVoice() {
+    this.voiceTicket++;
+    if (this.voiceSource) {
+      this.voiceSource.stop();
+      this.voiceSource = null;
+    }
+  }
+}
+
+window.ShiftAudio = ShiftAudio;
