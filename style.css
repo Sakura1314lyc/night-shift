@@ -248,34 +248,18 @@ input { accent-color: var(--signal); }
 .viewfinder[data-glitch="swap"] .camera-art { animation: swap .27s linear; }
 .viewfinder[data-glitch="drag"] .camera-art { animation: drag .68s ease-out; }
 .viewfinder[data-glitch="drop"] .camera-art { filter: saturate(.45) brightness(.34); }
-.viewfinder[data-glitch="black"] .camera-art { opacity: .12; }
-.viewfinder[data-glitch="black"] .noise { opacity: .5; }
 .viewfinder[data-figure="distant"] .camera-shadow { display: block; z-index: -3; inset: 25% 38% 21% 43%; background-size: contain; mix-blend-mode: multiply; opacity: .94; filter: blur(.5px); }
 .viewfinder[data-figure="closer"] .camera-shadow { display: block; inset: 6% 29% -28% 35%; background-size: contain; mix-blend-mode: multiply; opacity: .98; filter: blur(.75px); }
 .viewfinder[data-figure="reflection"] .camera-shadow { display: block; inset: 5% 52% 3% 25%; background-size: contain; mix-blend-mode: screen; opacity: .33; filter: grayscale(1) blur(1px); transform: scaleX(-1) skewX(-5deg); }
-.viewfinder[data-watch] .cam-creep { opacity: .68; animation: feed-visit .95s ease-out both; }
 @keyframes swap { 22% { transform: translateX(11px) scale(1.05); filter: brightness(.45); } 44% { transform: translateX(-7px) scale(1.04); filter: brightness(1.1); } }
 @keyframes drag { 30% { transform: translate(-12px, 8px) scale(1.12); filter: contrast(1.8) brightness(.53); } }
-@keyframes feed-visit { 0% { opacity: 0; transform: scale(1.32) translateX(7%); } 13%, 69% { opacity: .78; transform: scale(1.08); } 100% { opacity: 0; } }
 
 .scare { position: fixed; z-index: 100; inset: 0; overflow: hidden; isolation: isolate; pointer-events: auto; background: #040504; }
 .scare-art, .scare-lines { position: absolute; inset: 0; }
 .scare-art { background: var(--entity) center var(--entity-y, 44%) / cover no-repeat; transform: scale(1.02); }
 .scare-lines { background: repeating-linear-gradient(0deg, #0006 0 2px, transparent 2px 5px), radial-gradient(ellipse, transparent 24%, #0009 96%); }
 .scare-caption { position: absolute; bottom: 8vh; width: 100%; text-align: center; color: #ead6cb; text-shadow: 0 2px 10px #000; font: 600 clamp(.8rem, 2vw, 1.25rem)/1.4 var(--mono); letter-spacing: .19em; }
-.scare[data-form="lunge"] .scare-art { animation: lunge .85s cubic-bezier(.08,.8,.2,1) both; }
-.scare[data-form="shutter"] .scare-art { animation: shutter 1s ease-out both; }
-.scare[data-form="mask"] .scare-art { animation: mask .85s ease-out both; }
-.scare[data-form="doorway"] .scare-art { animation: doorway 1.15s cubic-bezier(.55,.02,.95,.5) both; }
-.scare[data-form="broadcast"] .scare-art { animation: broadcast .9s steps(6,end) both; }
-.scare[data-form="breach"] .scare-art { animation: breach 1.09s ease-out both; }
 .scare[data-form="squeeze"] .scare-art { animation: squeeze .86s cubic-bezier(.13,.86,.18,1) both; }
-@keyframes lunge { 0% { transform: scale(1.06) rotate(1.4deg); } 13% { transform: scale(1.45) translate(-2%, 3%) rotate(-2deg); filter: contrast(1.35); } 55% { transform: scale(1.27) translate(1%); } 100% { transform: scale(1.36); } }
-@keyframes shutter { 0% { clip-path: inset(46% 0 46%); transform: scale(1.35); } 19% { clip-path: inset(3% 0); } 72% { clip-path: inset(0); transform: scale(1.15) translate(5%); } 100% { clip-path: inset(47% 0); } }
-@keyframes mask { 0% { transform: scale(2) translate(4%, -7%) rotate(-8deg); filter: contrast(1.75) brightness(1.22); } 24% { transform: scale(1.15) rotate(1.9deg); } 100% { transform: scale(1.25) rotate(3deg); filter: brightness(.71); } }
-@keyframes doorway { 0% { transform: scale(1); } 70% { transform: scale(1.3); } 100% { transform: scale(2.25) translate(0, -4%); filter: contrast(1.6); } }
-@keyframes broadcast { 0% { transform: translateX(-12%) scale(1.3) skewX(8deg); filter: contrast(1.7) saturate(.3); } 30% { transform: translateX(10%) scale(1.27) skewX(-9deg); } 60% { transform: translateX(-3%) scale(1.25); } 100% { transform: scale(1.35); } }
-@keyframes breach { 0% { transform: scale(1.1) translateY(22%); filter: brightness(.6); } 16% { transform: scale(1.44) translateY(0); filter: brightness(1.13); } 67% { transform: scale(1.56) rotate(2deg); } 100% { transform: scale(1.56) translateY(-2%); filter: brightness(.72); } }
 @keyframes squeeze { 0% { transform: scale(.84, 1.3) skewX(-6deg); opacity: .25; } 25% { transform: scale(1.3, 1.1) skewX(2deg); opacity: 1; } 100% { transform: scale(1.38); } }
 body[data-gentle] .camera-art, body[data-gentle] .cam-creep, body[data-gentle] .noise, body[data-gentle] .waveform b { animation: none; }
 body[data-gentle] .viewfinder[data-glitch] .camera-art { filter: saturate(.61) brightness(.67); }
@@ -341,5 +325,116 @@ body[data-gentle] .scare { background: #151b16; transition: opacity .2s ease; }
 .viewfinder[data-room="basement"][data-figure="closer"] .camera-shadow { inset: 10% 24% -4% 52%; }
 @media (max-aspect-ratio: 4/5) {
   .scare-art { background-position: 52% var(--entity-y, 44%); }
-  .scare[data-form="shutter"] .scare-art, .scare[data-form="squeeze"] .scare-art { background-position: 72% var(--entity-y, 44%); }
+  .scare[data-form="squeeze"] .scare-art { background-position: 72% var(--entity-y, 44%); }
+}
+
+body[data-chapter="blackout"] { --signal: #d1bf96; --signal-soft: #e5d3ad; }
+body[data-chapter="relay"] { --signal: #a6c9c6; --signal-soft: #c9e3df; }
+.task-card .chapter {
+  min-height: 0;
+  margin: 0 0 7px;
+  color: var(--signal);
+  font: 650 .74rem/1.3 var(--sans);
+  letter-spacing: .12em;
+}
+.signal-note {
+  position: absolute;
+  z-index: 1;
+  inset: auto 22px 46px;
+  width: fit-content;
+  max-width: calc(100% - 44px);
+  padding: 6px 10px;
+  border-inline-start: 2px solid var(--signal);
+  background: #0b100ce6;
+  color: #e1e7db;
+  font: .8rem/1.55 var(--mono);
+  pointer-events: none;
+  animation: signal-arrival .55s ease-out both;
+}
+@keyframes signal-arrival { from { opacity: 0; transform: translateY(4px); } }
+.resume-shift { margin-top: 8px; width: fit-content; min-height: 35px; font-size: .81rem; }
+.viewfinder:has(.resume-shift:not([hidden])) { min-height: 295px; }
+.evidence-card #field-clue { margin-top: 10px; }
+.evidence-card #notes-button { margin-top: 7px; }
+.notes-list { margin: 14px 0; font-size: .91rem; }
+.notes-list dt { color: var(--signal-soft); font-weight: 700; padding: 10px 0 2px; border-top: 1px solid var(--line); }
+.notes-list dd { margin: 0 0 9px; color: #cdd5c8; }
+.action-button[aria-pressed="true"] { background: #394638; border-color: var(--signal); box-shadow: inset 3px 0 var(--signal); }
+.action-button[data-action^="view-frame-"] { text-align: center; font-family: var(--mono); }
+.action-button[data-action^="tune-"] { text-align: center; font-family: var(--mono); }
+.actions:has([data-action^="tune-"]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.actions:has([data-action^="tune-"]) .action-button { padding-inline: 3px; white-space: nowrap; font-size: .74rem; }
+.actions:has([data-action^="tune-"]) .action-button[data-action="lock-frequency"] { grid-column: 1 / -1; text-align: left; padding-inline: 11px; }
+.viewfinder[data-room="switchroom"][data-figure="distant"] .camera-shadow { inset: 19% 58% 37% 21%; }
+.viewfinder[data-room="rooftop"][data-figure="distant"] .camera-shadow { inset: 34% 23% 24% 69%; }
+.viewfinder[data-room="service-stair"][data-figure="distant"] .camera-shadow { inset: 25% 34% 18% 50%; }
+.viewfinder[data-glitch="loop"] .camera-art { animation: tape-loop 3.1s linear both; }
+.viewfinder[data-glitch="outage"] .camera-art { animation: brownout 3.4s ease-in-out both; }
+.viewfinder[data-glitch="scan"] .camera-art { animation: camera-zoom 2.5s ease both; }
+.viewfinder[data-watch="reflection"] .cam-creep {
+  inset: 7% 9% 15% 43%;
+  filter: saturate(.48) blur(1.4px);
+  mask-image: radial-gradient(ellipse at 58% 52%, #0008 12%, #0006 44%, transparent 77%);
+  animation: thin-reflection var(--trace-length, 3.5s) ease-in-out both;
+}
+.viewfinder[data-watch="trace"] .cam-creep {
+  inset: 20% 19% 5% 31%;
+  filter: saturate(.4) blur(1.6px);
+  mask-image: radial-gradient(ellipse at 57% 51%, #000a 0, #0004 42%, transparent 71%);
+  animation: trace var(--trace-length, 3.3s) ease-in-out both;
+}
+@keyframes tape-loop {
+  16%, 48% { transform: translateX(2px) scale(1.026); filter: saturate(.54) brightness(.74); }
+  20%, 55% { transform: translateX(-3px) scale(1.038); filter: saturate(.62) brightness(.82); }
+}
+@keyframes brownout {
+  24%, 60% { filter: saturate(.34) brightness(.34); }
+  75% { filter: saturate(.46) brightness(.48); }
+}
+@keyframes camera-zoom { 55%, 83% { transform: scale(1.13); filter: saturate(.65) brightness(.8); } }
+@keyframes thin-reflection {
+  0%, 100% { opacity: 0; transform: translateX(-6%); }
+  36%, 74% { opacity: .39; }
+  82% { transform: translateX(3%); }
+}
+@keyframes trace {
+  0%, 100% { opacity: 0; }
+  35%, 72% { opacity: .48; }
+}
+.lens { position: relative; overflow: hidden; }
+.lens[data-peer]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse, transparent 17%, #000 72%), var(--peer) center / cover;
+  animation: peer-approach 3.3s ease-out both;
+}
+@keyframes peer-approach {
+  from { opacity: 0; transform: scale(1.06); }
+  to { opacity: .61; transform: scale(1); }
+}
+.scare[data-form="glass"] .scare-art { animation: glass 910ms ease-out both; }
+.scare[data-form="overhead"] .scare-art { animation: overhead 900ms cubic-bezier(.2,.65,.2,1) both; }
+@keyframes glass {
+  0% { transform: scale(1.04); filter: brightness(.56); }
+  31% { transform: scale(1.27); }
+  100% { transform: scale(1.26); filter: brightness(.75); }
+}
+@keyframes overhead {
+  0% { transform: scale(1.28) translateY(-7%); }
+  40%, 100% { transform: scale(1.38) translateY(2%); }
+}
+body[data-gentle] .signal-note, body[data-gentle] .lens[data-peer]::after { animation: none; }
+body[data-gentle] .lens[data-peer]::after { opacity: .35; }
+body[data-gentle] .viewfinder[data-watch] .cam-creep { animation: none; opacity: .28; }
+@media (max-width: 690px) {
+  .evidence-card { grid-row: 2; }
+  .intercom-card { grid-row: 3; }
+  .log-card { grid-row: 4; }
+  .actions:has([data-action^="tune-"]) .action-button { font-size: .82rem; }
+  .signal-note { inset: auto 16px 39px; max-width: calc(100% - 32px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .viewfinder[data-watch] .cam-creep { opacity: .29; }
+  .lens[data-peer]::after { opacity: .4; }
 }

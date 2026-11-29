@@ -8,9 +8,9 @@
   <title>夜班交接 · 白榆公寓</title>
   <link rel="icon" href="assets/signal.svg" type="image/svg+xml">
   <link rel="preload" href="assets/lobby.webp" as="image">
-  <link rel="stylesheet" href="style.css">
-  <script defer src="audio.js"></script>
-  <script defer src="game.js"></script>
+  <link rel="stylesheet" href="style.css?v=2">
+  <script defer src="audio.js?v=2"></script>
+  <script defer src="game.js?v=2"></script>
 </head>
 <body>
   <a class="skip" href="#console">跳到监控台</a>
@@ -56,13 +56,15 @@
             <span id="camera-code">CAM 01</span>
             <span id="camera-rec"><i aria-hidden="true"></i> REC</span>
           </div>
+          <div class="signal-note" id="signal-note" hidden></div>
           <figcaption><span id="camera-location">一楼门厅</span><span id="camera-quality">夜间模式</span></figcaption>
           <div class="standby overlay" id="standby">
             <div class="standby-card">
               <p class="eyebrow"><span></span> 值班终端待机</p>
               <h2>接班人，<br>请确认你独自值守。</h2>
-              <p class="content-note">含突脸、黑场与突然音效。建议先调低音量。</p>
+              <p class="content-note">含突然音效和偶发惊吓。建议先调低音量。</p>
               <button class="primary" id="start" type="button">开始值守</button>
+              <button class="secondary resume-shift" id="resume-shift" type="button" hidden></button>
               <div class="start-options">
                 <button class="text-button" id="start-muted" type="button">静音开始</button>
                 <span aria-hidden="true"></span>
@@ -86,30 +88,40 @@
           <button type="button" class="channel" data-camera="1" aria-pressed="false" disabled><kbd>2</kbd><span><small>CAM 02</small><strong>四楼走廊</strong></span></button>
           <button type="button" class="channel" data-camera="2" aria-pressed="false" disabled><kbd>3</kbd><span><small>CAM 03</small><strong>电梯轿厢</strong></span></button>
           <button type="button" class="channel" data-camera="3" aria-pressed="false" disabled><kbd>4</kbd><span><small>CAM 04</small><strong>负一层</strong></span></button>
+          <button type="button" class="channel" data-camera="4" aria-pressed="false" hidden disabled><kbd>5</kbd><span><small>CAM 05</small><strong>配电间</strong></span></button>
+          <button type="button" class="channel" data-camera="5" aria-pressed="false" hidden disabled><kbd>6</kbd><span><small>CAM 06</small><strong>档案室</strong></span></button>
+          <button type="button" class="channel" data-camera="6" aria-pressed="false" hidden disabled><kbd>7</kbd><span><small>CAM 07</small><strong>天台</strong></span></button>
+          <button type="button" class="channel" data-camera="7" aria-pressed="false" hidden disabled><kbd>8</kbd><span><small>CAM 08</small><strong>备用楼梯</strong></span></button>
         </div>
 
         <div class="playback" id="playback" hidden>
           <div class="waveform" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div>
           <div>
-            <strong>对讲回放</strong>
+            <strong id="playback-label">对讲回放</strong>
             <p id="transcript" aria-live="polite"></p>
           </div>
           <button class="icon-button" id="close-playback" aria-label="关闭回放" type="button">×</button>
         </div>
         <div class="bottom-strip">
-          <span><kbd>1</kbd>–<kbd>4</kbd> 切换机位 <span class="key-divider"></span><kbd>Esc</kbd> 暂停</span>
+          <span><kbd>1</kbd>–<kbd id="last-channel">4</kbd> 切换机位 <span class="key-divider"></span><kbd>Esc</kbd> 暂停</span>
           <button class="text-button" id="rule-button" type="button">查看交接守则</button>
         </div>
       </section>
 
       <aside class="console-side" aria-label="值班记录与操作">
         <section class="side-card task-card">
-          <div class="card-top"><h2>值守任务</h2><span id="task-count">00 / 05</span></div>
-          <div class="progress-track" id="progress" role="progressbar" aria-label="值守进度" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0"><div></div></div>
+          <p id="chapter" class="chapter">夜间巡查</p>
+          <div class="card-top"><h2>值守任务</h2><span id="task-count">00 / 11</span></div>
+          <div class="progress-track" id="progress" role="progressbar" aria-label="值守进度" aria-valuemin="0" aria-valuemax="11" aria-valuenow="0"><div></div></div>
           <p id="objective" aria-live="polite">接班后，按监控终端的提示完成这一轮巡查。</p>
           <div class="actions" id="actions">
             <button class="action-button" type="button" disabled>核对门厅画面</button>
           </div>
+        </section>
+        <section class="side-card evidence-card" id="evidence-card" hidden>
+          <div class="card-top"><h2>桌面记录</h2><span id="evidence-count"></span></div>
+          <button class="secondary" id="field-clue" type="button" hidden></button>
+          <button class="text-button" id="notes-button" type="button" disabled>翻看已记下的线索</button>
         </section>
         <section class="side-card log-card">
           <div class="card-top"><h2>事件记录</h2><span>最近 6 条</span></div>
@@ -147,6 +159,12 @@
       <li>上一班只用钥匙。谁在门外叫你的工号，都别给它开门。</li>
     </ol>
     <button class="primary dialog-button" data-close="rules" type="button">收起交接单</button>
+  </dialog>
+
+  <dialog id="notes" aria-labelledby="notes-title">
+    <div class="dialog-head"><h2 id="notes-title">桌面记录</h2><button class="icon-button" data-close="notes" type="button" aria-label="关闭线索">×</button></div>
+    <dl id="notes-list" class="notes-list"></dl>
+    <button class="primary dialog-button" data-close="notes" type="button">放回桌面</button>
   </dialog>
 
   <dialog id="door-view" class="door-view" aria-labelledby="door-title">

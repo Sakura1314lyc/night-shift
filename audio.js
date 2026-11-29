@@ -78,9 +78,11 @@ class ShiftAudio {
   room(index, phase) {
     if (!this.context) return;
     const now = this.context.currentTime;
-    this.rain.gain.setTargetAtTime([0.22, 0.12, 0.09, 0.072][index], now, 0.38);
-    this.rainFilter.frequency.setTargetAtTime([920, 710, 430, 540][index], now, 0.31);
-    this.hum.gain.setTargetAtTime(0.029 + index * 0.014 + phase * 0.006, now, 0.57);
+    const rain = [0.22, 0.12, 0.09, 0.072, 0.047, 0.058, 0.33, 0.13];
+    const cutoffs = [920, 710, 430, 540, 440, 720, 1130, 660];
+    this.rain.gain.setTargetAtTime(rain[index], now, 0.38);
+    this.rainFilter.frequency.setTargetAtTime(cutoffs[index], now, 0.31);
+    this.hum.gain.setTargetAtTime(0.033 + Math.min(phase, 7) * 0.005 + (index === 4 ? 0.055 : 0), now, 0.57);
   }
 
   connect(node, pan) {
@@ -162,6 +164,27 @@ class ShiftAudio {
         this.noise({ hz: 1850, q: 2.6, duration: 0.36, amount: 0.23 });
         this.tone({ start: 720, end: 310, duration: 0.21, amount: 0.071, type: "triangle" });
         break;
+      case "breaker":
+        this.noise({ hz: 1370, q: 2, duration: 0.13, amount: 0.13, pan: -0.33 });
+        this.tone({ start: 99, end: 48, duration: 0.18, amount: 0.083, type: "triangle" });
+        break;
+      case "relay":
+        this.noise({ hz: 1400, q: 4.6, duration: 0.31, amount: 0.14, pan: 0.59 });
+        this.tone({ start: 208, end: 162, duration: 0.49, amount: 0.075, type: "triangle", delay: 0.12 });
+        break;
+      case "paper":
+        this.noise({ hz: 740, q: 0.74, duration: 0.68, attack: 0.15, amount: 0.14, pan: 0.36 });
+        this.noise({ hz: 2570, q: 1.1, duration: 0.24, attack: 0.07, amount: 0.055, delay: 0.28, pan: -0.44 });
+        break;
+      case "rewind":
+        this.noise({ hz: 4980, q: 1.72, duration: 0.37, attack: 0.09, amount: 0.085, pan: 0.4 });
+        this.tone({ start: 112, end: 719, duration: 0.32, amount: 0.073, type: "triangle", delay: 0.08 });
+        break;
+      case "key":
+        this.noise({ hz: 3380, q: 4.1, duration: 0.27, amount: 0.09, pan: 0.8 });
+        this.noise({ hz: 1330, q: 2.2, duration: 0.19, amount: 0.12, delay: 0.22, pan: 0.72 });
+        this.tone({ start: 211, end: 115, duration: 0.21, amount: 0.06, type: "triangle", delay: 0.43 });
+        break;
       case "power":
         this.noise({ hz: 180, q: 1.5, duration: 0.52, amount: 0.29 });
         this.tone({ start: 56, end: 26, duration: 0.75, amount: 0.31, type: "triangle" });
@@ -169,25 +192,26 @@ class ShiftAudio {
     }
   }
 
+  radio(channel, clear) {
+    if (!this.context || this.muted || this.paused) return;
+    const pan = (channel - 1) * 0.57;
+    this.noise({ hz: clear ? 1280 : 2440 + channel * 430, q: clear ? 1.12 : 2.4,
+      duration: 0.68, attack: 0.15, amount: clear ? 0.075 : 0.16, pan });
+    this.tone({ start: 225 + channel * 150, end: 166 + channel * 85,
+      duration: 0.44, amount: clear ? 0.044 : 0.073, pan, type: "triangle" });
+  }
+
   sting(form) {
     if (!this.context || this.muted || this.paused) return;
     const tones = {
-      lunge: [198, 47, 1730, -0.23],
-      shutter: [335, 71, 2540, 0.44],
-      mask: [113, 33, 920, -0.38],
-      doorway: [65, 37, 495, 0.16],
-      broadcast: [485, 98, 2230, 0.67],
-      breach: [247, 35, 1630, 0],
       squeeze: [610, 62, 3100, -0.55],
+      glass: [183, 77, 1500, 0.43],
+      overhead: [247, 41, 1420, 0.19],
     };
     const [start, end, hz, pan] = tones[form];
-    const level = this.gentle ? 0.19 : 1;
-    const slow = form === "doorway";
-    const delay = slow ? 0.33 : 0;
-    this.noise({ hz, q: 1.3, duration: 0.56, amount: 0.67 * level, pan, delay });
-    this.tone({ start, end, duration: 0.63, amount: 0.38 * level, type: "triangle", delay });
-    this.tone({ start: hz * 0.54, end: hz * 0.24, duration: 0.26, amount: 0.085 * level, type: "sawtooth", pan: -pan, delay: delay + 0.036 });
-    this.noise({ hz: 298, q: 1.1, duration: 0.36, delay: delay + 0.1, amount: 0.43 * level, pan: -pan });
+    this.noise({ hz, q: 1.3, duration: 0.47, amount: 0.43, pan });
+    this.tone({ start, end, duration: 0.57, amount: 0.25, type: "triangle" });
+    this.noise({ hz: 298, q: 1.1, duration: 0.36, delay: 0.08, amount: 0.27, pan: -pan });
   }
 
   loadVoice(name) {
