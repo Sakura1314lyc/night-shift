@@ -105,6 +105,9 @@ window.NightShiftData = (() => {
     maintenance: { path: "maintenance/", name: "维修间", description: "应急线路还有电。检查各路状态，决定从哪里复位。" },
     dispatch: { path: "dispatch/", name: "调度台", description: "试接外线，查门禁。准备好后，由你决定怎么结束这班。" },
     logbook: { path: "logbook/", name: "值守记录", description: "翻看自己的实地记录和信号日志。时间会把一部分东西带回来。" },
+    below: { path: "below/", name: "回水层", description: "选路、听声、取工具。泵间以下还有一块以前没公开的楼层图。" },
+    residents: { path: "residents/", name: "住户走廊", description: "逐门敲问。用外窗的雨和回执压痕核验今晚还住在这里的人。" },
+    workbench: { path: "workbench/", name: "录音室", description: "试听和拼接从各处带回的残带，也可以组装并校准声诱盒。" },
   };
 
   const tasks = {

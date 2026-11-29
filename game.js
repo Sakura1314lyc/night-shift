@@ -3,7 +3,8 @@
 
   const root = new URL("./", document.currentScript.src);
   document.querySelector("base").href = root.href;
-  const { rooms, pages, tasks, clues, breakers, frequencies, voices, endings } = window.NightShiftData;
+  const { rooms, pages, tasks, clues, breakers, frequencies, voices, endings: originalEndings } = window.NightShiftData;
+  const endings = { ...originalEndings, ...window.NightShiftDeepData.stories };
   const roomById = Object.fromEntries(rooms.map((room) => [room.id, room]));
   const taskIds = Object.keys(tasks);
   const byId = (id) => document.getElementById(id);
@@ -140,13 +141,13 @@
       solved: [], sampled: [], samples: null, heard: [], listened: null, tuned: null,
       breakerAt: 0, quietLine: false, lampOff: false, heat: 0, manifestations: 0, fullCount: 0,
       nextScare: span(16000, 26500), discoveries: {},
-      fieldText: "", radioText: "", paperText: "",
+      fieldText: "", radioText: "", paperText: "", deep: deepShift.fresh(),
     };
   }
 
   function restore(snapshot) {
     const clean = fresh();
-    const merged = { ...clean, ...snapshot };
+    const merged = { ...clean, ...snapshot, deep: deepShift.restore(snapshot.deep, clean.deep) };
     if (!owns(roomById, merged.room)) merged.room = clean.room;
     if (!owns(roomById, merged.camera)) merged.camera = clean.camera;
     if (!Number.isFinite(merged.elapsed)) merged.elapsed = 0;
@@ -193,7 +194,7 @@
     shiftAudio.unlock();
     syncAudio();
     setRoomSound();
-    updateFeedback(resumed ? "值守记录已恢复。你可以从任何页面继续。" : "按自己的路线巡查。完成任意两项即可决定如何离岗。");
+    updateFeedback(resumed ? "值守记录已恢复。你可以从任何页面继续。" : "今晚有三条深层调查。可以先下回水层，或去四楼敲门。");
     if (route === "building") arrive();
     log(resumed ? "备用记录已接入。" : "工号 041 签到，夜班开始。");
     shiftAudio.effect("confirm");
@@ -205,14 +206,17 @@
   }
 
   async function warmVoices() {
-    for (const voice of [voices.original, voices.duplicate, voices.outside]) await shiftAudio.loadVoice(voice.file);
+    for (const voice of [voices.original, voices.duplicate, voices.outside, window.NightShiftDeepData.recordings.witness]) {
+      await shiftAudio.loadVoice(voice.file);
+    }
   }
 
   let artWarm = false;
   function warmEncounters() {
     if (artWarm) return;
     artWarm = true;
-    const files = ["threshold", "rain-glass", "visitor", "ceiling-face", "wet-eye", "mask", "panel-hand", "copier-face"];
+    const files = ["threshold", "rain-glass", "visitor", "ceiling-face", "wet-eye", "mask", "panel-hand", "copier-face",
+      "tenant-glass", "return-face", "sub-fingers", "handset-face"];
     function warmNext() {
       if (!files.length) return;
       const img = new Image();
@@ -269,6 +273,8 @@
   }
 
   function contextRoom() {
+    const extra = deepShift.current(route);
+    if (extra) return extra;
     if (route === "building") return state.room;
     if (route === "monitor") return state.camera;
     if (route === "archive") return "archive";
@@ -278,7 +284,8 @@
 
   function setRoomSound() {
     if (!state) return;
-    shiftAudio.room(rooms.indexOf(roomById[contextRoom()]), Math.floor(Math.min(7, state.heat)));
+    const index = deepShift.current(route) ? deepShift.audioRoom(route) : rooms.indexOf(roomById[contextRoom()]);
+    shiftAudio.room(index, Math.floor(Math.min(7, state.heat)));
   }
 
   function arrive() {
@@ -344,7 +351,7 @@
       const preserve = ui["page-content"].contains(active) && Boolean(focusId);
       const views = { monitor: renderMonitor, building: renderBuilding, archive: renderArchive,
         maintenance: renderMaintenance, dispatch: renderDispatch, logbook: renderLogbook };
-      ui["page-content"].innerHTML = views[route]();
+      ui["page-content"].innerHTML = views[route] ? views[route]() : deepShift.render(route);
       if (preserve && !moved) {
         Array.from(ui["page-content"].querySelectorAll("button:enabled")).find((item) =>
           item.dataset.command === focusId && item.dataset.arg === focusArg)?.focus({ preventScroll: true });
@@ -363,16 +370,16 @@
       + (state.solved.includes(key) ? '<span class="visually-hidden">（已核实）</span>' : "") + "</a></li>").join("");
     ui["shift-status"].innerHTML = '<div class="card-top"><h2>独立查验</h2><span>' + done + ' / ' + taskIds.length
       + '</span></div><div class="progress-track" aria-hidden="true" style="--coverage:' + done / taskIds.length * 100
-      + '%"><div></div></div><p>任选两项即可从备用出口离岗。</p><ul class="checklist">' + check + "</ul>";
+      + '%"><div></div></div><p>任选两项即可从备用出口离岗。</p><ul class="checklist">' + check + "</ul>" + deepShift.leads();
   }
 
 
-  function scene(room, status = "现场照明", compact = false) {
+  function scene(room, status = "现场照明", compact = false, code = cameraCode(room.id)) {
     const style = "--room-image:" + asset(room.image) + ";--room-position:" + room.position;
     return '<figure class="scene' + (compact ? " compact-scene" : "") + '" data-room="' + room.id
       + '" style="' + escape(style) + '"><div class="scene-image"></div><div class="scene-shadow"></div>'
       + '<div class="scene-trace"></div><div class="scene-lines"></div><div class="scene-grain"></div>'
-      + '<div class="scene-overlay scene-top"><span>' + cameraCode(room.id)
+      + '<div class="scene-overlay scene-top"><span>' + escape(code)
       + '</span><span class="rec"><i></i> ' + status + '</span></div><div class="scene-message" hidden></div>'
       + '<figcaption class="scene-overlay scene-bottom"><span>' + room.name + "</span><span>" + room.floor + "</span></figcaption></figure>";
   }
@@ -429,7 +436,7 @@
       '<div class="room-map">' + map + "</div>")
       + section(room.name, room.floor, scene(room, "现场")
         + '<div class="panel-footer"><div class="field-reading" id="field-reading">' + escape(state.fieldText || room.entrance)
-        + '</div><div class="controls">' + choices + clueAction + extra + "</div></div>", "scene-card");
+        + '</div><div class="controls">' + choices + clueAction + extra + deepShift.entryLink(room.id) + "</div></div>", "scene-card");
   }
 
   function renderArchive() {
@@ -453,7 +460,7 @@
         + notes + '<div class="puzzle-options">' + slips + "</div>")
       + section("同声磁带", already("tape") ? "已核实" : "待查",
         "<p>两面像是同一个人录的。对照它们要求你做的事，找出原录音。</p>"
-        + '<div class="controls">' + tapes + "</div>" + playback + '<div class="controls vote">' + votes + "</div>");
+        + '<div class="controls">' + tapes + "</div>" + playback + '<div class="controls vote">' + votes + "</div>") + deepShift.cabinet();
   }
 
   function renderMaintenance() {
@@ -489,7 +496,7 @@
       + section("门禁与离岗", ready ? "正在交接" : "门锁闭合",
         "<p>任选两项查验即可走备用出口。接通外线并完成至少三项，可请楼外的人见证。</p>"
         + '<div class="controls">' + button("peephole", "查看门外") + link("building", "巡查值班室", "booth") + "</div>"
-        + '<div class="puzzle-options">' + routeChoices + "</div>");
+        + '<div class="puzzle-options">' + routeChoices + "</div>" + deepShift.exitOptions());
   }
 
   function renderLogbook() {
@@ -774,10 +781,11 @@
 
   function scheduleEnding(id) {
     if (!owns(endings, id) || resultQueued) return;
+    if ((id === "shelter" || id === "voided") && !deepShift.canEnd(id)) return;
     if ((id === "filed" || id === "relieved") && state.solved.length < 2) return;
     if (id === "witnessed" && (!already("radio") || state.solved.length < 3)) return;
     resultQueued = id;
-    finishesAt = state.elapsed + 3000;
+    finishesAt = state.elapsed + (id === "voided" ? 8300 : 3000);
     const spooky = id === "replaced" || id === "filed";
     shiftAudio.effect(spooky ? "key" : "paper");
     if (id === "replaced") {
@@ -786,6 +794,13 @@
     } else if (id === "filed") {
       updateFeedback("签名笔自己动了。落款的工号排在明天。");
       sceneCue({ distortion: "hold", trace: "reflection", image: "copier-face", duration: 2700 });
+    } else if (id === "shelter") {
+      updateFeedback("两盏灯沿楼梯向下。你们在最后一级听见楼上又响了一次铃。");
+      shiftAudio.effect("water-step");
+    } else if (id === "voided") {
+      play(window.NightShiftDeepData.recordings.whole);
+      sceneCue({ rewind: true, trace: "reflection", image: "return-face", message: "空工号正在覆盖 041。", duration: 8050 });
+      updateFeedback("机座写入了空工号。开门的人晚了一步。");
     } else {
       updateFeedback(id === "witnessed" ? "楼外的人确认收到时间、地点和工号。" : "照明一路亮到出口。门缝下面能看到雨。");
     }
@@ -814,11 +829,16 @@
     ui["end-label"].textContent = endings[ending].label;
     ui["end-title"].textContent = endings[ending].title;
     ui["end-story"].textContent = endings[ending].story;
-    ui["end-count"].textContent = "已见结局 " + seenEndings.size + " / " + Object.keys(endings).length;
+    ui["end-count"].textContent = "已见结局 " + seenEndings.size + " / " + Object.keys(endings).length
+      + " · 回水层已勘查 " + state.deep.below.visited.length + " 处 · 证物 " + state.deep.items.length + " 件";
   }
 
 
   const incidents = [
+    { id: "return-water", sound: "water-near", trace: "reflection", image: "sub-fingers", line: "积水消去后仍有一道水线沿着栅栏抬起来。", allow: () => route === "below" && state.deep.below.entered },
+    { id: "sluice", sound: "under-pump", distortion: "dark", line: "泵停了，水槽还沿着管壁发响。", note: "回水层出现配电之外的水声。", allow: (room) => room.startsWith("sub-") },
+    { id: "tenant-echo", sound: "knock", trace: "reflection", image: "handset-face", line: "两扇门同时贴近了锁。应答里只有一个人的呼吸。", allow: (room) => room.startsWith("resident-") },
+    { id: "spliced", sound: "rewind", trace: "reflection", image: "return-face", line: "走带机掉下一截已经录完的空白。", allow: (room) => room === "workbench" },
     { id: "steps", sound: "footsteps", line: "拾音器录到三步。第四步落在离话筒最近的地方。", note: "脚步声从楼道转进了室内。" },
     { id: "knocks", sound: "knock", line: "门铃没有响应。门板响了三下。", note: "值班室门外有人敲门。", allow: () => !state.quietLine },
     { id: "dead-lamp", sound: "breaker", distortion: "dark", line: "应急照明暗下去时，有个东西还在原处反光。", note: "照明瞬降，电表无变化。" },
@@ -867,7 +887,7 @@
     const room = scene.dataset.room;
     const effect = sceneEffect?.room === room ? sceneEffect : null;
     const figure = state.discoveries[room];
-    scene.toggleAttribute("data-lamp-off", route === "building" && state.lampOff);
+    scene.toggleAttribute("data-lamp-off", (route === "building" && state.lampOff) || deepShift.dimmed(route));
     if (figure) scene.dataset.figure = figure;
     else scene.removeAttribute("data-figure");
     if (effect?.distortion) scene.dataset.distortion = effect.distortion;
@@ -899,17 +919,17 @@
       stair: ["ceiling-face", "wet-eye"], laundry: ["rain-glass", "panel-hand"],
       room404: ["visitor", "ceiling-face"], booth: ["wet-eye", "rain-glass"], utility: ["panel-hand", "mask"],
     };
-    const entity = pick(entities[room]);
+    const entity = pick(entities[room] || (route === "below" ? ["sub-fingers", "return-face", "ceiling-face"] : ["tenant-glass", "handset-face"]));
     const full = state.fullCount < 2 && Math.random() < (mode === "lens" ? .51 : .45);
     state.manifestations++;
     state.nextScare = state.elapsed + span(18000, 34500);
     state.discoveries[room] = mode === "lens" ? "far" : "near";
-    const line = mode === "lens" ? "门外信号断开" : cameraCode(room) + " · 拾音过载";
+    const line = mode === "lens" ? "门外信号断开" : (owns(roomById, room) ? cameraCode(room) : pages[route].name) + " · 拾音过载";
     if (full) {
       state.fullCount++;
       if (ui.detail.open) ui.detail.close();
       ui.scare.dataset.form = mode === "lens" ? "lens" : entity === "ceiling-face" ? "overhead"
-        : entity === "rain-glass" ? "glass" : "rush";
+        : ["rain-glass", "tenant-glass", "return-face"].includes(entity) ? "glass" : "rush";
       ui.scare.style.setProperty("--entity", asset(entity));
       ui.scare.querySelector(".scare-caption").textContent = line;
       ui.scare.hidden = false;
@@ -928,11 +948,13 @@
 
   function director() {
     const room = contextRoom();
-    const highRisk = room === state.caseFile.intrusion || ["basement", "stair", "room404", "utility"].includes(room);
-    const cover = route === "building" && state.lampOff ? .15 : 0;
+    const highRisk = room === state.caseFile.intrusion || ["basement", "stair", "room404", "utility"].includes(room)
+      || (route === "below" && state.deep.below.room !== "gate");
+    const cover = (route === "building" && state.lampOff) || deepShift.dimmed(route) ? .15 : 0;
     const tension = Math.min(.79, .32 + (highRisk ? .22 : 0) + state.heat * .045 - cover);
     nextCue = state.elapsed + span(4800, 9400);
-    if (route !== "logbook" && canManifest() && Math.random() < tension) {
+    const safeGate = route === "below" && state.deep.below.room === "gate";
+    if (route !== "logbook" && !safeGate && canManifest() && Math.random() < tension) {
       manifest("scene");
       return;
     }
@@ -977,7 +999,23 @@
     requestAnimationFrame(tick);
   }
 
+  const deepShift = window.createDeepShift({
+    state: () => state, route: () => route, finished: () => Boolean(ending),
+    allowed: () => Boolean(state) && !ending && !resultQueued && !paused() && ui.scare.hidden && !ui.detail.open,
+    esc: escape, href: routeHref, button, link, card: section, scene, feedback: updateFeedback,
+    log, render, save, note: addNote, cue: sceneCue, play, later,
+    sound: (id) => shiftAudio.effect(id), pulses: (count) => shiftAudio.pulse(count),
+    sequence: (pattern) => shiftAudio.sequence(pattern),
+    heat: (change) => { state.heat = Math.min(12, state.heat + change); },
+    enterScene: () => {
+      if (state) roomSince = lastControlAt = state.elapsed;
+      clearScene();
+      setRoomSound();
+    },
+  });
+
   const commands = {
+    ...deepShift.commands,
     camera: (id) => navigate("monitor", id),
     visit: (id) => navigate("building", id),
     "field-clue": pickup,
@@ -1053,6 +1091,7 @@
       showSettings();
     }
     if (!state || ending || resultQueued || !ui.scare.hidden || paused()) return;
+    if (deepShift.handleKey(event.key)) { event.preventDefault(); return; }
     if (route === "monitor" && /^[1-9]$/.test(event.key)) navigate("monitor", rooms[Number(event.key) - 1].id);
     if (event.key.toLowerCase() === "v") showPeephole();
   });

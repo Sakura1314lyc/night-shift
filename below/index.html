@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101511">
+  <meta name="description" content="凌晨 02:17，白榆公寓夜班开始。自由巡查，追查信号，决定怎样离开。">
+  <base href="../">
+  <title>夜班交接 · 回水层</title>
+  <link rel="icon" href="assets/signal.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css?v=4">
+  <script defer src="audio.js?v=4"></script>
+  <script defer src="case-data.js?v=4"></script>
+  <script defer src="deep-shift-data.js?v=4"></script>
+  <script defer src="deep-shift.js?v=4"></script>
+  <script defer src="game.js?v=4"></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到游戏</a>
+  <header class="masthead">
+    <div class="mast-inner">
+      <a class="brand" data-page="monitor" href="./" aria-label="白榆公寓监控台">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b></span>
+        <span><strong>白榆公寓</strong><small>夜间值守系统</small></span>
+      </a>
+      <div class="system" id="system"><i class="status-dot"></i><span id="system-status">值守终端待机</span></div>
+      <button class="settings-button" id="settings-button" type="button">设置 <kbd>Esc</kbd></button>
+    </div>
+    <nav class="mast-inner navigation" aria-label="值守终端页面">
+      <a data-page="monitor" href="./">监控台</a>
+      <a data-page="building" href="building/">楼层巡查</a>
+      <a data-page="archive" href="archive/">档案室</a>
+      <a data-page="maintenance" href="maintenance/">维修间</a>
+      <a data-page="dispatch" href="dispatch/">调度台</a>
+      <a data-page="below" href="below/">回水层</a>
+      <a data-page="residents" href="residents/">住户走廊</a>
+      <a data-page="workbench" href="workbench/">录音室</a>
+      <a data-page="logbook" href="logbook/">值守记录</a>
+    </nav>
+  </header>
+
+  <main class="shell" id="main">
+    <header class="page-intro">
+      <div>
+        <p class="eyebrow" id="page-kicker">白榆公寓夜间值守记录</p>
+        <h1 id="page-title" tabindex="-1">夜班交接</h1>
+        <p id="page-description">凌晨 02:17，上一班的椅子还抵在门后。</p>
+      </div>
+      <div class="shift-clock"><span>值班室时钟</span><time id="clock">02:17:00</time></div>
+    </header>
+    <section id="boot" class="boot">
+      <div>
+        <h2>接班人，<br>请确认你独自值守。</h2>
+        <p>任选地点巡查。回水层有人在听，四楼的住户正在等你敲门。</p>
+        <p class="content-note">含偶发突脸、画面失真和突然音效。</p>
+        <div class="boot-controls">
+          <button class="primary" data-command="start" type="button">开始值守</button>
+          <button class="secondary" data-command="resume" type="button" hidden id="resume-button">继续上一班</button>
+          <button class="text-button" data-command="start" data-arg="mute" type="button">静音开始</button>
+          <button class="text-button" data-command="start" data-arg="gentle" type="button">降低惊吓后开始</button>
+        </div>
+      </div>
+    </section>
+    <section class="outcome side-card" id="outcome" hidden>
+      <p class="eyebrow" id="end-label"></p>
+      <h2 tabindex="-1" id="end-title"></h2>
+      <p id="end-story"></p>
+      <p id="end-count"></p>
+      <div class="action-row">
+        <button class="primary" data-command="restart" type="button">回来接下一班</button>
+        <a class="secondary" data-page="logbook" href="logbook/">查看本班记录</a>
+      </div>
+    </section>
+    <div id="workspace" hidden>
+      <div class="workspace-grid">
+        <div id="page-content"></div>
+        <aside class="sidebar" aria-label="本班状态">
+          <section class="side-card" id="shift-status"></section>
+          <section class="side-card feedback-card">
+            <h2>终端消息</h2>
+            <p id="feedback" role="status" aria-live="polite">等待操作。</p>
+          </section>
+          <section class="side-card" id="recent-events"></section>
+        </aside>
+      </div>
+    </div>
+    <noscript><p>终端需要启用 JavaScript 才能开始值守。</p></noscript>
+    <footer><span>白榆公寓 · 夜班值守系统</span><span>虚构互动恐怖游戏</span></footer>
+  </main>
+
+  <dialog id="settings" aria-labelledby="settings-title">
+    <div class="dialog-head"><h2 id="settings-title">值守设置</h2><button class="icon-button" data-command="close-dialog" type="button" aria-label="关闭设置">×</button></div>
+    <label class="range-label" for="volume">音量 <output id="volume-value" for="volume">50%</output></label>
+    <input type="range" id="volume" min="0" max="100" value="50">
+    <label class="toggle"><span>静音</span><input type="checkbox" id="mute"></label>
+    <label class="toggle"><span>降低惊吓 <small>减少突然的画面和音效。</small></span><input type="checkbox" id="gentle"></label>
+    <button class="primary dialog-button" data-command="close-dialog" type="button">返回值守</button>
+  </dialog>
+
+  <dialog id="detail" aria-labelledby="detail-title">
+    <div class="dialog-head"><h2 id="detail-title"></h2><button class="icon-button" data-command="close-dialog" type="button" aria-label="关闭查看">×</button></div>
+    <div id="detail-body"></div>
+    <button class="secondary dialog-button" data-command="close-dialog" type="button">收起</button>
+  </dialog>
+  <div class="scare" id="scare" aria-hidden="true" hidden>
+    <div class="scare-art"></div><div class="scare-lines"></div><div class="scare-caption"></div>
+  </div>
+</body>
+</html>

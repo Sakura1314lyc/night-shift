@@ -187,10 +187,55 @@ class ShiftAudio {
         this.noise({ hz: 1330, q: 2.2, duration: 0.19, amount: 0.12, delay: 0.22, pan: 0.72 });
         this.tone({ start: 211, end: 115, duration: 0.21, amount: 0.06, type: "triangle", delay: 0.43 });
         break;
+      case "water-step":
+        for (const [i, delay] of [0, .23, .54].entries()) {
+          this.noise({ hz: 410 + i * 44, q: 1.1, duration: .32, amount: .116, delay, pan: -.58 + .52 * i });
+          this.tone({ start: 90 - i * 8, end: 44, duration: .19, amount: .073, delay, pan: i * .35 - .2 });
+        }
+        break;
+      case "water-run":
+        for (const [i, delay] of [0, .13, .32, .49, .68].entries()) {
+          this.noise({ hz: 500 + i * 28, q: .8, duration: .25, amount: .13, delay, pan: -.67 + i * .32 });
+          this.tone({ start: 111, end: 54, duration: .15, amount: .08, delay });
+        }
+        break;
+      case "water-near":
+        this.noise({ hz: 444, q: 1.1, duration: 1.1, attack: .24, amount: .34, pan: .79 });
+        this.tone({ start: 73, end: 39, duration: .76, amount: .16, type: "triangle", delay: .14, pan: .49 });
+        this.noise({ hz: 1980, q: 2.9, duration: .45, amount: .12, delay: .54, pan: -.64 });
+        break;
+      case "under-pump":
+        this.noise({ hz: 238, q: 1.4, duration: 1.15, attack: .33, amount: .34 });
+        this.tone({ start: 38, end: 69, duration: 1.4, amount: .25, type: "triangle" });
+        this.tone({ start: 52, end: 29, duration: .94, amount: .14, delay: .57 });
+        break;
       case "power":
         this.noise({ hz: 180, q: 1.5, duration: 0.52, amount: 0.29 });
         this.tone({ start: 56, end: 26, duration: 0.75, amount: 0.31, type: "triangle" });
         break;
+    }
+  }
+
+  pulse(count) {
+    if (!this.context || this.muted || this.paused || !(count >= 1 && count <= 3)) return;
+    for (let i = 0; i < count; i++) {
+      const delay = i * .23;
+      this.noise({ hz: 930 + i * 46, q: 2.3, duration: .12, amount: .12, delay, pan: .58 });
+      this.tone({ start: 281, end: 205, duration: .14, amount: .1, type: "triangle", delay, pan: .4 });
+    }
+    this.noise({ hz: 315, q: 1.4, duration: .49, attack: .075, amount: .102, delay: count * .23 + .22, pan: -.32 });
+  }
+
+  sequence(pattern) {
+    if (!this.context || this.paused || this.muted) return;
+    let at = 0;
+    for (const size of pattern) {
+      const duration = size ? .33 : .13;
+      this.tone({ start: size ? 242 : 309, end: size ? 134 : 275,
+        duration, amount: .079, type: "triangle", delay: at, pan: -.26 });
+      this.noise({ hz: size ? 553 : 980, q: 3, attack: .01, duration,
+        amount: size ? .13 : .093, delay: at, pan: .24 });
+      at += duration + .125;
     }
   }
 

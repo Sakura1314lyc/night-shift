@@ -8,10 +8,12 @@
   <base href="../">
   <title>夜班交接 · 调度台</title>
   <link rel="icon" href="assets/signal.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=3">
-  <script defer src="audio.js?v=3"></script>
-  <script defer src="case-data.js?v=3"></script>
-  <script defer src="game.js?v=3"></script>
+  <link rel="stylesheet" href="style.css?v=4">
+  <script defer src="audio.js?v=4"></script>
+  <script defer src="case-data.js?v=4"></script>
+  <script defer src="deep-shift-data.js?v=4"></script>
+  <script defer src="deep-shift.js?v=4"></script>
+  <script defer src="game.js?v=4"></script>
 </head>
 <body>
   <a class="skip" href="#main">跳到游戏</a>
@@ -30,6 +32,9 @@
       <a data-page="archive" href="archive/">档案室</a>
       <a data-page="maintenance" href="maintenance/">维修间</a>
       <a data-page="dispatch" href="dispatch/">调度台</a>
+      <a data-page="below" href="below/">回水层</a>
+      <a data-page="residents" href="residents/">住户走廊</a>
+      <a data-page="workbench" href="workbench/">录音室</a>
       <a data-page="logbook" href="logbook/">值守记录</a>
     </nav>
   </header>
@@ -46,7 +51,7 @@
     <section id="boot" class="boot">
       <div>
         <h2>接班人，<br>请确认你独自值守。</h2>
-        <p>任选地点巡查。每次接班，线索和异常都会变化。</p>
+        <p>任选地点巡查。回水层有人在听，四楼的住户正在等你敲门。</p>
         <p class="content-note">含偶发突脸、画面失真和突然音效。</p>
         <div class="boot-controls">
           <button class="primary" data-command="start" type="button">开始值守</button>
