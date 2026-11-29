@@ -1,1290 +1,1094 @@
 (() => {
   "use strict";
 
+  const root = new URL("./", document.currentScript.src);
+  document.querySelector("base").href = root.href;
+  const { rooms, pages, tasks, clues, breakers, frequencies, voices, endings } = window.NightShiftData;
+  const roomById = Object.fromEntries(rooms.map((room) => [room.id, room]));
+  const taskIds = Object.keys(tasks);
   const byId = (id) => document.getElementById(id);
   const ui = Object.fromEntries([
-    "actions", "camera-art", "camera-code", "camera-creep", "camera-location", "camera-quality",
-    "camera-rec", "camera-shadow", "clock", "close-playback", "connection", "door-description",
-    "door-state", "door-view", "end-label", "end-screen", "ending-count", "ending-text", "ending-title",
-    "gentle", "lens", "log", "mute", "objective", "peephole", "playback", "progress", "restart",
-    "rule-button", "rules", "scare", "settings", "settings-button", "standby", "start", "start-gentle",
-    "start-muted", "system-status", "task-count", "transcript", "viewfinder", "volume", "volume-value",
-    "chapter", "evidence-card", "evidence-count", "field-clue", "last-channel", "notes", "notes-button",
-    "notes-list", "playback-label", "resume-shift", "signal-note",
+    "boot", "resume-button", "workspace", "page-content", "page-kicker", "page-title", "page-description",
+    "clock", "system", "system-status", "shift-status", "feedback", "recent-events", "outcome", "end-label",
+    "end-title", "end-story", "end-count", "settings", "settings-button", "volume", "volume-value", "mute",
+    "gentle", "detail", "detail-title", "detail-body", "scare",
   ].map((id) => [id, byId(id)]));
-  const channels = Array.from(document.querySelectorAll("[data-camera]"));
-  const dialogs = [ui.settings, ui.rules, ui.notes, ui["door-view"]];
-  const audio = new window.ShiftAudio();
-  const asset = (name) => 'url("assets/' + name + '.webp")';
-  const prefersGentle = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const cameras = [
-    { location: "一楼门厅", image: "lobby", position: "center 48%" },
-    { location: "四楼走廊", image: "hall", position: "center 39%" },
-    { location: "电梯轿厢", image: "lift", position: "center 51%" },
-    { location: "负一层", image: "basement", position: "center 45%" },
-    { location: "配电间", image: "switchroom", position: "center 47%" },
-    { location: "档案室", image: "archive", position: "center 46%" },
-    { location: "天台", image: "rooftop", position: "center 46%" },
-    { location: "备用楼梯", image: "service-stair", position: "center 45%" },
-  ];
-  const scares = {
-    squeeze: { image: "wet-eye", caption: "猫眼信号已断开", duration: 830, position: "49%" },
-    glass: { image: "rain-glass", caption: "画面源已断开", duration: 910, position: "49%" },
-    overhead: { image: "ceiling-face", caption: "录像中断", duration: 900, position: "47%" },
-  };
-  const endings = {
-    relieved: {
-      title: "天亮了", label: "交接完成 · 已离岗", clock: "06:00",
-      text: "六点整，真正的接班人用钥匙开了门。走过门厅时，你看见那把椅子还抵在里面。你明明已经站在楼外。",
-    },
-    filed: {
-      title: "登记成功", label: "交接完成 · 工号保留", clock: "02:17",
-      text: "交接单吐了出来。你的名字被填进「住户」一栏。第四楼的脚步声停在了你面前。登记时间：明晚 02:17。",
-    },
-    replaced: {
-      title: "有人替你值班", label: "交接中断 · 账号重复", clock: "02:17",
-      text: "门外的人领走了你的工牌。现在监控里唯一还在动的，是猫眼另一侧的你。",
-    },
-    witnessed: {
-      title: "第四个证人", label: "异地值守中心 · 已签收", clock: "06:01",
-      text: "外线那边把三份底稿逐一念给你听。最后她说，等天亮再走。你问她还有多久。她说，你那里天亮过三次了。",
-    },
-  };
-  const recordings = {
-    lift: { file: "intercom-lift", text: "「夜班交接，工号 041。别让门外的人知道，今晚轮到你。」", pan: -0.43 },
-    basement: { file: "intercom-basement", text: "「查完了？现在，看看你身后。」", pan: -0.7 },
-    door: { file: "intercom-door", text: "「041。是我。钥匙忘在里面了。」", pan: 0.75 },
-    last: { file: "intercom-last", text: "「别开灯。它以为这里没人。」", pan: 0.23 },
-    tape: { file: "tape-original", text: "「外线频率在底单右上角。听见回声，就别报你的名字。」", pan: -0.38, label: "磁带回放" },
-    copy: { file: "tape-copied", text: "「听最响的那个。现在，把你的工号念一遍。」", pan: 0.4, label: "磁带回放" },
-    witness: { file: "outside-line", text: "「白榆，听得见。先留底稿，我等你。」", pan: -0.3, label: "外线接通" },
-    mimic: { file: "line-mimic", text: "「这里是白榆。……我等我。」", pan: 0.55, label: "本地回声" },
-  };
-  const objectives = [
-    "门厅感应器报了两次进出。核对 01 号画面，确认入口情况。",
-    "四楼尽头有人背对摄像头。切到 02 号，再决定怎样登记。",
-    "空电梯自己停在了四楼。切到 03 号，回听轿厢对讲。",
-    "对讲录音里出现了你的工号。切到 04 号，处理负一层分机。",
-    "有人到了值班室门外。门禁记录说来的人是上一班。",
-    "主电断了。去四楼走廊查巡检卡，再到配电间按次序合闸。",
-    "档案室有两份底单。用配电间的移交条核对铅封末号。",
-    "两面磁带都有同一副嗓音。听完两面，再判断哪一面是原声。",
-    "用交接底单上的频率锁定外线。几路载波里，只有一路能通楼外。",
-    "备用楼梯有两个回传源。对照画面和标记，留下真正的离线证据。",
-    "外线在等你。回到门厅机位，再决定如何交接。",
-  ];
-  const actionSets = [
-    [["inspect", "核对门厅画面"]],
-    [["unidentified", "标记无法辨认"], ["resident", "登记为 404 住户", true]],
-    [["replay", "回听轿厢对讲"]],
-    [["cut", "切断负一层对讲"], ["answer", "接通并确认工号", true]],
-    [["hold", "保持反锁，等回应"], ["open", "开门交接", true]],
-  ];
+  const shiftAudio = new window.ShiftAudio();
+  const oldKey = "baiyu-night-shift-case-1";
+  const shiftKey = "baiyu-night-shift-field-1";
+  const settingsKey = "baiyu-night-shift-settings";
+  const completedKey = "baiyu-night-shift-last-result";
+  const endingsKey = "baiyu-night-shift-endings";
+  const preferGentle = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const asset = (name) => 'url("' + new URL("assets/" + name + ".webp", root).href + '")';
+  const owns = (item, key) => Object.hasOwn(item, key);
+  const escape = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[character]);
+  const pad = (value) => String(value).padStart(2, "0");
+  const cameraCode = (id) => "CAM " + pad(rooms.indexOf(roomById[id]) + 1);
+  const pick = (items) => items[Math.floor(Math.random() * items.length)];
+  const span = (min, max) => min + Math.random() * (max - min);
 
-  const requiredCamera = [0, 1, 2, 3, null, 4, 5, 5, 6, 7, 0];
-  const chapterFor = (stage) => stage < 5 ? "夜间巡查" : stage < 8 ? "断电之后" : "天台回传";
-  const breakerLabels = { hall: "走廊灯", archive: "档案灯", relay: "监控总机", intercom: "楼内对讲" };
-  const frequencies = ["151.3", "153.7", "157.1"];
-  const checkpointKey = "baiyu-night-shift-case-1";
-  const clueLabels = {
-    breaker: "四楼巡检卡", seal: "配电间移交条", stub: "盖铅封的交接底单",
-    tapeA: "磁带 A 面", tapeB: "磁带 B 面", exit: "备用楼梯离线帧",
-  };
-
-  function newCase() {
-    const breakerOrder = ["hall", "archive", "relay"];
-    for (let i = breakerOrder.length - 1; i > 0; i--) {
+  function mix(items) {
+    const copy = [...items];
+    for (let i = copy.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
-      [breakerOrder[i], breakerOrder[j]] = [breakerOrder[j], breakerOrder[i]];
+      [copy[i], copy[j]] = [copy[j], copy[i]];
     }
-    const serial = ["17", "26", "43", "61"];
-    const seal = serial.splice(Math.floor(Math.random() * serial.length), 1)[0];
-    return {
-      breakerOrder, seal, falseSeal: serial[Math.floor(Math.random() * serial.length)],
-      trueSlip: Math.random() < .5 ? "a" : "b",
-      trueSide: Math.random() < .5 ? "a" : "b",
-      frequency: frequencies[Math.floor(Math.random() * frequencies.length)],
-      realFrame: Math.random() < .5 ? "a" : "b",
-    };
+    return copy;
   }
 
-  function availableCameras(stage) {
-    if (stage >= 9) return 8;
-    if (stage >= 8) return 7;
-    if (stage >= 6) return 6;
-    return stage >= 5 ? 5 : 4;
+  function read(key) {
+    try { return JSON.parse(localStorage.getItem(key)); }
+    catch { return null; }
   }
 
-  function readStored(key, fallback) {
-    try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
-    catch { return fallback; }
+  function write(key, value) {
+    try {
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, JSON.stringify(value));
+    } catch { /* Closed storage does not interrupt play. */ }
   }
 
-  function store(key, value) {
-    try { localStorage.setItem(key, JSON.stringify(value)); }
-    catch { /* The shift still runs if storage is blocked. */ }
-  }
-
-  const stored = readStored("baiyu-night-shift-settings", {});
-  const settings = {
-    volume: Number.isFinite(stored.volume) ? Math.min(100, Math.max(0, stored.volume)) : 55,
+  const stored = read(settingsKey) || {};
+  const preferences = {
+    volume: Number.isFinite(stored.volume) ? Math.min(100, Math.max(0, stored.volume)) : 54,
     muted: stored.muted === true,
-    gentle: typeof stored.gentle === "boolean" ? stored.gentle : prefersGentle.matches,
+    gentle: typeof stored.gentle === "boolean" ? stored.gentle : preferGentle,
   };
-  const previousEndings = readStored("baiyu-night-shift-endings", []);
-  const discovered = new Set(Array.isArray(previousEndings)
-    ? previousEndings.filter((key) => Object.hasOwn(endings, key))
-    : []);
-  let checkpoint = readStored(checkpointKey, null);
-  if (!checkpoint || !Number.isInteger(checkpoint.stage) || checkpoint.stage < 5 || checkpoint.stage >= objectives.length
-      || !frequencies.includes(checkpoint.caseFile?.frequency) || checkpoint.caseFile.breakerOrder?.length !== 3) {
-    checkpoint = null;
-  }
-  let state;
-  let queue = [];
-  let nextJob = 0;
+  const oldEndings = read(endingsKey);
+  const seenEndings = new Set(Array.isArray(oldEndings) ? oldEndings.filter((id) => owns(endings, id)) : []);
+  let saved = read(shiftKey);
+  const oldShift = read(oldKey);
+  let route = routeFromLocation();
+  let state = null;
+  let ending = null;
   let lastFrame = null;
+  let saveAt = 0;
+  let sceneEffect = null;
+  let pending = [];
+  let scareUntil = 0;
+  let finishesAt = 0;
+  let resultQueued = null;
+  let nextCue = 0;
+  let lastControlAt = 0;
+  let roomSince = 0;
+  let recentCues = [];
 
-  function resetState() {
-    ui.scare.hidden = true;
-    ui["end-screen"].hidden = true;
-    ui.standby.hidden = false;
-    ui.playback.hidden = true;
-    ui["door-state"].removeAttribute("data-open");
-    ui["door-state"].lastChild.textContent = " 已反锁";
-    document.body.removeAttribute("data-alert");
-    ui["system-status"].textContent = "本地信号正常";
-    ui.connection.textContent = "4 路信号在线";
-    ui["signal-note"].hidden = true;
-    document.body.removeAttribute("data-chapter");
-    ui.log.replaceChildren();
-    updateResumeButton();
-    for (const button of channels) button.removeAttribute("data-corrupt");
+  if (!saved?.caseFile || saved.caseFile.version !== 1 || !Array.isArray(saved.solved)) saved = null;
 
-    state = {
-      mode: "standby", elapsed: 0, stage: 0, camera: 0, cameraAt: 0,
-      stageSignal: "", busy: false, doorCuePending: false, clockOverride: null,
-      reportedUnknown: false, cutLine: false, knocks: 0, visits: cameras.map(() => 0),
-      seen: new Set(), figures: cameras.map(() => ""), scareUntil: 0, peepholeVisit: 0,
-      glitch: "", glitchUntil: 0, feedUntil: 0, signalUntil: 0, lastControlAt: 0, nextAmbient: 8500 + Math.random() * 5500,
-      glimpseStyle: "reflection",
-      ambientPrevious: null, rareConsumed: false, playbackVersion: 0,
-      caseFile: newCase(), notes: {}, breakerAt: 0, tapeHeard: [], verifiedTape: false,
-      archiveOpen: false, tuned: null, sampledStairs: false, reviewedFrames: [], exitRecorded: false,
+  function routeFromLocation() {
+    const relative = location.pathname.slice(root.pathname.length).replace(/index\.html$/, "").replace(/^\/+|\/+$/g, "");
+    return owns(pages, relative) && relative !== "monitor" ? relative : "monitor";
+  }
+
+  function routeHref(id) {
+    return new URL(pages[id].path || "./", root).href;
+  }
+
+  function navigate(id, arg) {
+    if (!owns(pages, id)) return;
+    if (arg && owns(roomById, arg) && state && !ending) {
+      if (id === "building") {
+        state.room = arg;
+        arrive();
+      } else if (id === "monitor") {
+        state.camera = arg;
+      }
+    }
+    const changed = id !== route;
+    route = id;
+    if (changed && state && !ending && id === "building" && !arg) arrive();
+    if (changed) history.pushState({ nightShift: id }, "", routeHref(id));
+    if (state && (changed || arg)) {
+      clearScene();
+      roomSince = state.elapsed;
+      if (!ending) lastControlAt = state.elapsed;
+      setRoomSound();
+      save();
+    }
+    render(changed);
+    if (changed) window.scrollTo(0, 0);
+  }
+
+  function makeCase() {
+    const roomFor = {};
+    for (const id of mix(Object.keys(clues))) {
+      roomFor[id] = pick(clues[id].rooms.filter((room) => !Object.values(roomFor).includes(room)));
+    }
+    const cameraSet = mix(rooms.map((room) => room.id)).slice(0, 4);
+    const intrusion = pick(["hall", "basement", "stair", "room404", "laundry", "utility"]);
+    const slips = mix(["17", "26", "43", "61", "73", "84"]).slice(0, 3);
+    return {
+      version: 1, roomFor, intrusion, cameraSet,
+      falseFeed: pick(cameraSet),
+      order: mix(["hall", "archive", "relay"]),
+      slips,
+      correctSeal: pick(slips),
+      side: pick(["a", "b"]),
+      frequency: pick(frequencies),
+      clockOffset: Math.floor(span(5, 46)),
+      paperSet: pick(["门磁存档", "应急通行", "值班移交"]),
     };
-    queue = [];
-    lastFrame = null;
-    log("夜班终端进入待机。");
-    renderClock();
-    renderCamera();
-    renderTasks();
+  }
+
+  function fresh() {
+    return {
+      caseFile: makeCase(), elapsed: 0, camera: "lobby", room: "booth",
+      visited: [], inspected: [], notes: {}, events: [],
+      solved: [], sampled: [], samples: null, heard: [], listened: null, tuned: null,
+      breakerAt: 0, quietLine: false, lampOff: false, heat: 0, manifestations: 0, fullCount: 0,
+      nextScare: span(16000, 26500), discoveries: {},
+      fieldText: "", radioText: "", paperText: "",
+    };
+  }
+
+  function restore(snapshot) {
+    const clean = fresh();
+    const merged = { ...clean, ...snapshot };
+    if (!owns(roomById, merged.room)) merged.room = clean.room;
+    if (!owns(roomById, merged.camera)) merged.camera = clean.camera;
+    if (!Number.isFinite(merged.elapsed)) merged.elapsed = 0;
+    merged.events = Array.isArray(merged.events) ? merged.events.slice(0, 36) : [];
+    merged.solved = merged.solved.filter((id) => owns(tasks, id));
+    return merged;
+  }
+
+  function migrate(snapshot) {
+    const next = fresh();
+    next.elapsed = Number.isFinite(snapshot.elapsed) ? snapshot.elapsed : 0;
+    next.nextScare += next.elapsed;
+    if (snapshot.stage >= 6) next.solved.push("power");
+    if (snapshot.stage >= 7) next.solved.push("dossier");
+    if (snapshot.stage >= 8 && snapshot.verifiedTape) next.solved.push("tape");
+    if (snapshot.stage >= 9) next.solved.push("radio");
+    if (snapshot.stage >= 10 && snapshot.exitRecorded) next.solved.push("feed");
+    next.notes.legacy = {
+      title: "旧终端移交记录", room: "booth",
+      text: "应急终端接收了 " + next.solved.length + " 项此前的查验。未查验的线路已经重新分配。",
+    };
+    return next;
+  }
+
+  function begin(kind) {
+    if (ui.settings.open) ui.settings.close();
+    if (ui.detail.open) ui.detail.close();
+    ending = null;
+    if (kind === "mute") preferences.muted = true;
+    if (kind === "gentle") preferences.gentle = true;
+    const resumed = kind === "resume" && (saved || oldShift?.stage >= 5);
+    state = resumed ? saved ? restore(saved) : migrate(oldShift) : fresh();
+    if (!resumed || !saved) write(oldKey, null);
+    ui.scare.hidden = true;
+    scareUntil = 0;
+    finishesAt = 0;
+    resultQueued = null;
+    pending = [];
+    recentCues = [];
+    roomSince = lastControlAt = state.elapsed;
+    nextCue = state.elapsed + span(4900, 8500);
+    clearScene();
+    applySettings();
+    shiftAudio.unlock();
     syncAudio();
+    setRoomSound();
+    updateFeedback(resumed ? "值守记录已恢复。你可以从任何页面继续。" : "按自己的路线巡查。完成任意两项即可决定如何离岗。");
+    if (route === "building") arrive();
+    log(resumed ? "备用记录已接入。" : "工号 041 签到，夜班开始。");
+    shiftAudio.effect("confirm");
+    if (!preferences.muted) warmVoices();
+    warmEncounters();
+    save();
+    render();
+    ui["page-title"].focus({ preventScroll: true });
   }
 
-  function clockParts() {
-    if (state.clockOverride) return [state.clockOverride, "00"];
-    const total = 2 * 3600 + 17 * 60 + Math.floor(state.elapsed / 430);
-    const pad = (n) => String(n).padStart(2, "0");
-    return [pad(Math.floor(total / 3600) % 24) + ":" + pad(Math.floor(total / 60) % 60), pad(total % 60)];
+  async function warmVoices() {
+    for (const voice of [voices.original, voices.duplicate, voices.outside]) await shiftAudio.loadVoice(voice.file);
   }
 
-  function renderClock() {
-    const [hours, seconds] = clockParts();
-    const current = hours + ":" + seconds;
-    if (ui.clock.textContent === current) return;
-    const tail = document.createElement("span");
-    tail.textContent = ":" + seconds;
-    ui.clock.replaceChildren(hours, tail);
-    ui.clock.dateTime = current;
+  let artWarm = false;
+  function warmEncounters() {
+    if (artWarm) return;
+    artWarm = true;
+    const files = ["threshold", "rain-glass", "visitor", "ceiling-face", "wet-eye", "mask", "panel-hand", "copier-face"];
+    function warmNext() {
+      if (!files.length) return;
+      const img = new Image();
+      img.onload = img.onerror = warmNext;
+      img.src = new URL("assets/" + files.shift() + ".webp", root);
+    }
+    warmNext();
   }
 
-  function log(message, urgent = false) {
-    const row = document.createElement("li");
-    const time = document.createElement("time");
-    const copy = document.createElement("span");
-    time.textContent = time.dateTime = clockParts()[0];
-    copy.textContent = message;
-    row.append(time, copy);
-    row.classList.toggle("urgent", urgent);
-    ui.log.prepend(row);
-    while (ui.log.children.length > 6) ui.log.lastElementChild.remove();
+  function save() {
+    if (!state || ending) return;
+    saved = state;
+    write(shiftKey, state);
+    saveAt = state.elapsed + 5000;
   }
 
-  function alarm(message) {
-    document.body.dataset.alert = "";
-    ui["system-status"].textContent = message;
+  function paused() {
+    return document.hidden || ui.settings.open;
   }
-
-  function running() { return state.mode === "running"; }
-  function paused() { return document.hidden || ui.settings.open || ui.rules.open || ui.notes.open; }
-  function interactive() { return running() && !paused() && !ui["door-view"].open && ui.scare.hidden; }
 
   function syncAudio() {
-    const quiet = !running() || paused();
-    document.body.toggleAttribute("data-gentle", settings.gentle);
-    audio.mix({ volume: settings.volume / 100, muted: settings.muted, gentle: settings.gentle, paused: quiet });
+    shiftAudio.mix({
+      volume: preferences.volume / 100, muted: preferences.muted, gentle: preferences.gentle,
+      paused: !state || Boolean(ending) || paused(),
+    });
   }
 
   function applySettings() {
-    ui.volume.value = settings.volume;
-    ui["volume-value"].value = settings.volume + "%";
-    ui.mute.checked = settings.muted;
-    ui.gentle.checked = settings.gentle;
-    syncAudio();
-    store("baiyu-night-shift-settings", settings);
-  }
-
-  function later(delay, run, stage = null) {
-    queue.push({ at: state.elapsed + delay, run, stage, order: nextJob++ });
-    queue.sort((a, b) => a.at - b.at || a.order - b.order);
-  }
-
-  function once(name, run) {
-    if (state.seen.has(name)) return false;
-    state.seen.add(name);
-    run();
-    return true;
-  }
-
-  function updateCameraEffects() {
-    const view = ui.viewfinder;
-    const figure = state.figures[state.camera];
-    if (figure) view.dataset.figure = figure;
-    else view.removeAttribute("data-figure");
-    if (state.glitch) view.dataset.glitch = state.glitch;
-    else view.removeAttribute("data-glitch");
-    if (state.feedUntil > state.elapsed) view.dataset.watch = state.glimpseStyle;
-    else view.removeAttribute("data-watch");
-  }
-
-  function renderCamera() {
-    const current = cameras[state.camera];
-    const count = availableCameras(state.stage);
-    ui["last-channel"].textContent = count;
-    const code = state.camera === 3 && state.stage >= 3 && running() ? "CAM --" : "CAM 0" + (state.camera + 1);
-    ui["camera-art"].style.backgroundImage = asset(current.image);
-    ui["camera-art"].style.backgroundPosition = current.position;
-    ui.viewfinder.dataset.room = current.image;
-    ui["camera-code"].textContent = code;
-    ui["camera-location"].textContent = current.location;
-    ui["camera-rec"].classList.toggle("feed-fault", code === "CAM --");
-    ui["camera-quality"].textContent = state.camera === 3 && state.stage >= 3 ? "回传异常" : "夜间模式";
-    for (const [index, button] of channels.entries()) {
-      const selected = index === state.camera;
-      button.classList.toggle("current", selected);
-      button.setAttribute("aria-pressed", String(selected));
-      button.hidden = index >= count;
-      button.disabled = !running() || index >= count;
-      button.toggleAttribute("data-corrupt", index === 3 && state.stage >= 3 && running());
-    }
-    ui.peephole.disabled = !running();
-    renderEvidence();
-    updateCameraEffects();
-  }
-
-  function renderTasks() {
-    const n = state.mode === "ended" ? state.stage + 1 : state.stage;
-    ui.chapter.textContent = chapterFor(state.stage);
-    ui["task-count"].textContent = String(n).padStart(2, "0") + " / " + objectives.length;
-    ui.progress.style.setProperty("--completion", n / objectives.length * 100 + "%");
-    ui.progress.setAttribute("aria-valuenow", String(n));
-    if (state.mode === "standby") {
-      ui.objective.textContent = "接班后，按监控终端的提示完成这一轮巡查。";
-    } else if (state.mode === "ended") {
-      ui.objective.textContent = "本班记录已封存。";
-    } else {
-      ui.objective.textContent = state.stageSignal || objectives[state.stage];
-    }
-
-    const activeElement = document.activeElement;
-    const restoreActionFocus = ui.actions.contains(activeElement) && !state.busy;
-    const focusedAction = restoreActionFocus ? activeElement.dataset.action : null;
-    const options = state.mode === "ended" ? [] : actionSets[state.stage] ?? extensionOptions();
-    ui.actions.replaceChildren();
-    for (const [id, label, risk, unavailable, pressed] of options) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "action-button";
-      button.dataset.action = id;
-      button.toggleAttribute("data-risk", Boolean(risk));
-      button.textContent = label;
-      button.disabled = !running() || state.busy || state.doorCuePending || unavailable === true
-        || (requiredCamera[state.stage] !== null && state.camera !== requiredCamera[state.stage]);
-      if (typeof pressed === "boolean") button.setAttribute("aria-pressed", String(pressed));
-      ui.actions.append(button);
-    }
-    if (restoreActionFocus) {
-      const matching = Array.from(ui.actions.querySelectorAll("button:enabled")).find((button) => button.dataset.action === focusedAction);
-      (matching || ui.actions.querySelector("button:enabled"))?.focus({ preventScroll: true });
-    }
-  }
-
-  function glitch(kind, duration) {
-    state.glitch = kind;
-    state.glitchUntil = state.elapsed + duration;
-    updateCameraEffects();
-  }
-
-  function glimpse(name, duration = 2500, style = "reflection") {
-    ui["camera-creep"].style.setProperty("--creep", asset(name));
-    state.glimpseStyle = style;
-    ui["camera-creep"].style.setProperty("--trace-length", duration + "ms");
-    state.feedUntil = state.elapsed + duration;
-    updateCameraEffects();
-  }
-
-  function clearScare() {
-    ui.scare.hidden = true;
-    state.scareUntil = 0;
-  }
-
-  function fright(form) {
-    if (!running() || state.rareConsumed || settings.gentle || !ui.scare.hidden) return;
-    state.rareConsumed = true;
-    if (ui["door-view"].open) ui["door-view"].close();
-    const scene = scares[form];
-    ui.scare.dataset.form = form;
-    ui.scare.style.setProperty("--entity", asset(scene.image));
-    ui.scare.style.setProperty("--entity-y", scene.position);
-    ui.scare.querySelector(".scare-caption").textContent = scene.caption;
-    ui.scare.hidden = false;
-    state.scareUntil = state.elapsed + scene.duration;
-    audio.sting(form);
-    saveCheckpoint();
-  }
-
-  function signal(message, duration = 3900) {
-    ui["signal-note"].textContent = message;
-    ui["signal-note"].hidden = false;
-    state.signalUntil = state.elapsed + duration;
-  }
-
-  function playback(name, duration) {
-    const recording = recordings[name];
-    const version = ++state.playbackVersion;
-    ui.playback.hidden = false;
-    ui["playback-label"].textContent = recording.label || "对讲回放";
-    ui.transcript.textContent = recording.text;
-    audio.speak(recording.file, recording.pan);
-
-    later(duration, () => {
-      if (version === state.playbackVersion) hidePlayback();
-    });
-  }
-
-  function hidePlayback() {
-    state.playbackVersion++;
-    ui.playback.hidden = true;
-    audio.stopVoice();
-  }
-
-  function setStage(next) {
-    state.stage = next;
-    state.stageSignal = "";
-    state.busy = false;
-    document.body.dataset.chapter = next < 5 ? "patrol" : next < 8 ? "blackout" : "relay";
-    if (next === 1) state.figures[1] = "distant";
-    if (next === 2) state.figures[2] = "reflection";
-    if (next === 3) {
-      state.figures[3] = "distant";
-      alarm("负一层回传异常");
-      ui.connection.textContent = "3 路正常 · 1 路异常";
-    }
-    if (next === 4) {
-      alarm("值班室门禁呼叫");
-      state.knocks = Math.max(2, state.knocks);
-      state.doorCuePending = true;
-      state.stageSignal = "值班室门外有人。来者正在用对讲报工号。";
-      state.figures[1] = "";
-      state.figures[2] = "";
-    }
-    if (next >= 5) {
-      ui.connection.textContent = availableCameras(next) + " 路 · 应急供电";
-      if (next === 5) alarm("主电中断");
-      if (next === 8) alarm("应急天线已接入");
-      if (next === 10) alarm("交接需要人工确认");
-      saveCheckpoint();
-    }
-    renderTasks();
-    renderCamera();
-    audio.room(state.camera, state.stage);
-    enterCamera();
-  }
-
-  function enterCamera() {
-    if (!running()) return;
-    const room = state.camera;
-
-    if (room === 1 && state.stage === 1) {
-      once("hall-watch", () => {
-        log("走廊感应灯亮了。尽头的人还没转身。");
-        audio.effect("footsteps");
-        later(1550, () => {
-          if (state.camera !== room) return;
-          state.figures[1] = "closer";
-          glitch("drop", 540);
-          log("两帧之间，尽头的人换到了灯下。", true);
-        }, 1);
-      });
-    } else if (room === 2 && state.stage === 2) {
-      once("lift-chime", () => {
-        audio.effect("chime");
-        log("空轿厢称重 71 kg。目标楼层为 04。");
-        later(1600, () => {
-          if (state.camera === room) {
-            audio.effect("breath");
-            log("轿厢镜面出现一道逆着镜头移动的反光。", true);
-          }
-        }, 2);
-      });
-    } else if (room === 3 && state.stage === 3) {
-      once("basement-watch", () => {
-        log("负一层摄像头编号从 04 变成了空白。", true);
-        audio.effect("power");
-        later(1780, () => {
-          if (state.camera === room && !state.busy) {
-            glitch("drop", 620);
-            audio.effect("knock");
-            log("那扇铁门被从镜头这侧敲了三下。", true);
-          }
-        }, 3);
-      });
-    }
-
-    if (state.stage >= 1 && room === 0 && state.visits[0] > 1) {
-      once("lobby-return", () => {
-        if (state.stage === 4) {
-          state.figures[0] = "closer";
-          updateCameraEffects();
-          log("门厅锁着。反光里那个人站在玻璃内侧。", true);
-        } else {
-          glimpse("wet-eye", 2800, "reflection");
-          audio.effect("breath");
-          log("门厅录像里，有张脸贴着玻璃掠过去。", true);
-        }
-      });
-    }
-
-    if (room === 3 && state.stage < 3) {
-      once("early-basement", () => {
-        glitch("drop", 750);
-        audio.effect("knock");
-        log("负一层是封闭区域，分机却发出了摘机声。");
-      });
-    }
-  }
-
-  function selectCamera(index) {
-    if (!interactive() || index === state.camera || index >= availableCameras(state.stage)) return;
-    state.camera = index;
-    state.visits[index]++;
-    state.cameraAt = state.elapsed;
-    state.lastControlAt = state.elapsed;
-    state.feedUntil = 0;
-    state.signalUntil = 0;
-    ui["signal-note"].hidden = true;
-    glitch("swap", 280);
-    audio.effect("switch");
-    audio.room(index, state.stage);
-    renderCamera();
-    renderTasks();
-    enterCamera();
-  }
-
-  function start(mode) {
-    if (state.mode !== "standby") return;
-    if (mode === "mute") settings.muted = true;
-    if (mode === "gentle") settings.gentle = true;
-    ui.standby.hidden = true;
-    state.mode = "running";
-    state.visits[0] = 1;
-    audio.unlock();
-    applySettings();
-    if (mode === "resume" && checkpoint) {
-      restoreCheckpoint();
-      return;
-    }
-    checkpoint = null;
-    store(checkpointKey, null);
-    log("工号 041 已接班。门禁反锁。");
-    audio.room(0, 0);
-    audio.effect("confirm");
-    renderCamera();
-    renderTasks();
-    ui.actions.querySelector("button:enabled")?.focus({ preventScroll: true });
-    prepareRecordings();
-
-    later(4200, () => {
-      if (state.camera === 0 && !state.busy) {
-        state.figures[0] = "distant";
-        updateCameraEffects();
-        audio.effect("footsteps");
-        log("门厅出现脚步信号。门磁没有打开。");
-      }
-    }, 0);
-  }
-
-  function perform(message) {
-    if (!interactive() || state.busy || state.doorCuePending) return false;
-    state.busy = true;
-    state.stageSignal = message;
-    renderTasks();
-    return true;
-  }
-
-  function inspectLobby() {
-    if (!perform("正在审阅门厅的进出录像。")) return;
-    signal("感应器记录了两次进出，录像只保存了一次。", 4100);
-    later(570, () => {
-      state.figures[0] = "distant";
-      updateCameraEffects();
-      audio.effect("footsteps");
-      log("入口记录：进入 1，离开 0。门磁始终闭合。");
-    }, 0);
-    later(1970, () => {
-      glitch("loop", 980);
-      signal("倒放 1 秒。门厅里的脚步仍然向前。");
-    }, 0);
-    later(3900, () => {
-      if (Math.random() < .55) state.figures[0] = "";
-      setStage(1);
-    }, 0);
-  }
-
-  function classifyHall(unknown) {
-    if (!perform("正在保存四楼住户登记。")) return;
-    state.reportedUnknown = unknown;
-    log(unknown ? "四楼身份登记：无法辨认。" : "系统将走廊来人登记为 404 住户。", !unknown);
-    audio.effect(unknown ? "confirm" : "line");
-    later(970, () => {
-      state.figures[1] = unknown ? "" : "distant";
-      updateCameraEffects();
-      signal(unknown ? "四楼感应灯熄灭，门还敞着。" : "走廊登记成功。对方也登记了你。");
-    }, 1);
-    later(2720, () => setStage(2), 1);
-  }
-
-  function replayLift() {
-    if (!perform("正在回听轿厢对讲。注意说话人的工号。")) return;
-    playback("lift", 11000);
-    log("录音来自 03 号机位，录制时间在今晚之后。", true);
-    later(4500, () => {
-      audio.effect("chime");
-      glitch("drop", 690);
-      signal("当前楼层　4 · 4 · 4");
-    }, 2);
-    later(5950, () => {
-      state.figures[2] = "";
-      updateCameraEffects();
-      signal("轿厢门还没打开。脚步已经出去了。");
-    }, 2);
-    later(6800, () => setStage(3), 2);
-  }
-
-  function handleBasement(cut) {
-    if (!perform(cut ? "正在隔离负一层分机。" : "正在接通负一层分机。")) return;
-    hidePlayback();
-    state.cutLine = cut;
-    audio.effect("power");
-    glitch("outage", 950);
-    log(cut ? "负一层分机已隔离。仍检测到回呼。" : "负一层分机已接通。对方已确认 041。", true);
-    later(820, () => playback("basement", 8500), 3);
-    later(4000, () => {
-      state.figures[3] = "closer";
-      updateCameraEffects();
-      audio.effect("breath");
-    }, 3);
-    later(5150, () => {
-      state.figures[3] = "";
-      updateCameraEffects();
-      signal(cut ? "断线后还收到了回声。来自门内。" : "对讲回声与原声之间没有延迟。");
-    }, 3);
-    later(6680, () => {
-      hidePlayback();
-      setStage(4);
-      audio.effect("knock");
-      log("门外传来敲击，门禁画面仍是空的。", true);
-      later(780, () => playback("door", 7200), 4);
-      later(4650, () => {
-        state.doorCuePending = false;
-        state.stageSignal = "";
-        renderTasks();
-      }, 4);
-    }, 3);
-  }
-
-  function settleDoor(keepLocked) {
-    if (!perform(keepLocked ? "门外的东西在等门锁响。你先等它走。" : "正在解除值班室反锁。")) return;
-    hidePlayback();
-    if (keepLocked) {
-      log("反锁继续生效。");
-      later(910, () => {
-        glitch("outage", 3440);
-        audio.effect("power");
-        signal("主电中断。门锁仍闭合。", 4700);
-        log("所有电器同时静音。门口的脚步还在。", true);
-      }, 4);
-      later(2200, () => playback("last", 5900), 4);
-      later(5470, () => {
-        log("应急供电已恢复。旧维修线路接入。");
-        setStage(5);
-      }, 4);
-    } else {
-      ui["door-state"].toggleAttribute("data-open", true);
-      ui["door-state"].lastChild.textContent = " 已解锁";
-      audio.effect("key");
-      log("值班室已解锁。门外人员不在访客名单。", true);
-      later(950, () => {
-        glitch("outage", 3000);
-        audio.effect("footsteps");
-        signal("工号 041 已从另一台终端登录。");
-      }, 4);
-      later(3500, () => finish("replaced"), 4);
-    }
-  }
-
-  function prepareRecordings() {
-    for (const item of Object.values(recordings)) audio.loadVoice(item.file);
-  }
-
-  function updateResumeButton() {
-    ui["resume-shift"].hidden = !checkpoint;
-    if (checkpoint) ui["resume-shift"].textContent = "继续值守 · " + chapterFor(checkpoint.stage);
-  }
-
-  function saveCheckpoint() {
-    if (!running() || state.stage < 5) return;
-    const { stage, elapsed, reportedUnknown, cutLine, caseFile, notes, verifiedTape, exitRecorded, rareConsumed } = state;
-    checkpoint = { stage, elapsed, reportedUnknown, cutLine, caseFile, notes: { ...notes }, verifiedTape, exitRecorded, rareConsumed };
-    store(checkpointKey, checkpoint);
-  }
-
-  function restoreCheckpoint() {
-    const { stage, elapsed, reportedUnknown, cutLine, caseFile, notes, verifiedTape, exitRecorded, rareConsumed } = checkpoint;
-    Object.assign(state, {
-      elapsed: Number.isFinite(elapsed) ? elapsed : 0, reportedUnknown, cutLine, caseFile,
-      notes: Object.fromEntries(Object.entries(notes ?? {}).filter(([key, value]) => Object.hasOwn(clueLabels, key) && typeof value === "string")),
-      verifiedTape, exitRecorded, rareConsumed,
-    });
-    state.camera = requiredCamera[stage];
-    state.cameraAt = state.elapsed;
-    state.nextAmbient = state.elapsed + 5200 + Math.random() * 6000;
-    state.visits[state.camera] = 1;
-    state.knocks = 2;
-    log("缓存中的值守记录已恢复。");
-    setStage(stage);
-    prepareRecordings();
-    channels[state.camera].focus({ preventScroll: true });
-  }
-
-  function currentFieldClue() {
-    if (state.stage === 5 && state.camera === 1) return "breaker";
-    if (state.stage >= 6 && state.camera === 4) return "seal";
-    return null;
-  }
-
-  function remember(key, text) {
-    state.notes[key] = text;
-    renderEvidence();
-    saveCheckpoint();
-  }
-
-  function renderEvidence() {
-    const active = running() && state.stage >= 5;
-    ui["evidence-card"].hidden = !active;
-    if (!active) return;
-    const found = Object.keys(state.notes).length;
-    ui["evidence-count"].textContent = found ? "已记 " + found + " 条" : "暂无线索";
-    ui["notes-button"].disabled = !found;
-    const field = currentFieldClue();
-    ui["field-clue"].hidden = !field;
-    if (field) {
-      ui["field-clue"].textContent = (state.notes[field] ? "复看" : "查看") + clueLabels[field];
-    }
-  }
-
-  function showNotes() {
-    if (!interactive() || !Object.keys(state.notes).length) return;
-    ui["notes-list"].replaceChildren();
-    for (const [key, text] of Object.entries(state.notes)) {
-      const title = document.createElement("dt");
-      const detail = document.createElement("dd");
-      title.textContent = clueLabels[key];
-      detail.textContent = text;
-      ui["notes-list"].append(title, detail);
-    }
-    ui.notes.showModal();
+    document.body.toggleAttribute("data-gentle", preferences.gentle);
+    ui.volume.value = preferences.volume;
+    ui["volume-value"].value = preferences.volume + "%";
+    ui.mute.checked = preferences.muted;
+    ui.gentle.checked = preferences.gentle;
+    write(settingsKey, preferences);
     syncAudio();
   }
 
-  function readFieldClue() {
-    if (!interactive()) return;
-    const key = currentFieldClue();
-    if (!key) return;
-    if (!state.notes[key]) {
-      const file = state.caseFile;
-      const text = key === "breaker"
-        ? "应急合闸次序：" + file.breakerOrder.map((name) => breakerLabels[name]).join(" → ")
-          + "。楼内对讲线路已经报废，跳过。"
-        : "有效底单的铅封末两位：" + file.seal + "。近期发现有人用复印件替换空白底单。";
-      remember(key, text);
-      log("把" + clueLabels[key] + "抄到了桌面。");
-    }
-    showNotes();
+  function timeText() {
+    if (ending) return endings[ending].time;
+    if (sceneEffect?.rewind) return "02:17:00";
+    const total = 8220 + Math.floor((state?.elapsed || 0) / 615);
+    return pad(Math.floor(total / 3600) % 24) + ":" + pad(Math.floor(total / 60) % 60) + ":" + pad(total % 60);
   }
 
-  function extensionOptions() {
+  function log(message, urgent = false) {
+    if (!state) return;
+    state.events.unshift({ time: timeText().slice(0, 5), message, urgent });
+    state.events.length = Math.min(36, state.events.length);
+    repaintEvents();
+  }
+
+  function updateFeedback(message) {
+    ui.feedback.textContent = message;
+  }
+
+  function contextRoom() {
+    if (route === "building") return state.room;
+    if (route === "monitor") return state.camera;
+    if (route === "archive") return "archive";
+    if (route === "maintenance") return "switchroom";
+    return "booth";
+  }
+
+  function setRoomSound() {
+    if (!state) return;
+    shiftAudio.room(rooms.indexOf(roomById[contextRoom()]), Math.floor(Math.min(7, state.heat)));
+  }
+
+  function arrive() {
+    const room = roomById[state.room];
+    state.fieldText = room.entrance;
+    if (!state.visited.includes(room.id)) state.visited.push(room.id);
+  }
+
+  function button(id, title, arg = "", opts = {}) {
+    const stateAttrs = typeof opts.pressed === "boolean" ? ' aria-pressed="' + opts.pressed + '"' : "";
+    const flags = (opts.disabled ? " disabled" : "") + (opts.risk ? " data-risk" : "") + stateAttrs;
+    return '<button class="' + (opts.className || "action-button") + '" type="button" data-command="' + id
+      + '" data-arg="' + escape(arg) + '"' + flags + ">" + title + "</button>";
+  }
+
+  function link(page, title, room = "") {
+    const roomAttr = room ? ' data-arg="' + escape(room) + '"' : "";
+    return '<a class="secondary" data-page="' + page + '" href="' + routeHref(page) + '"' + roomAttr + ">" + title + "</a>";
+  }
+
+  function section(title, meta, content, className = "") {
+    return '<section class="main-card ' + className + '"><div class="card-top"><h2>' + title + "</h2>"
+      + (meta ? "<span>" + meta + "</span>" : "") + "</div>" + content + "</section>";
+  }
+
+  function eventList(entries) {
+    if (!entries.length) return '<p>这一班的记录还没写下。</p>';
+    return '<ol class="event-list">' + entries.map((entry) => '<li' + (entry.urgent ? ' class="urgent"' : "") + "><time>"
+      + escape(entry.time) + "</time><span>" + escape(entry.message) + "</span></li>").join("") + "</ol>";
+  }
+
+  function repaintEvents() {
+    if (!state) return;
+    ui["recent-events"].innerHTML = '<h2>最近动静</h2>' + eventList(state.events.slice(0, 5));
+    const ledger = byId("ledger-events");
+    if (ledger) ledger.innerHTML = eventList(state.events);
+  }
+
+  function render(moved = false) {
+    const page = pages[route];
+    document.body.dataset.page = route;
+    document.querySelector(".skip").href = location.href.split("#")[0] + "#main";
+    document.title = "夜班交接 · " + page.name;
+    ui["page-kicker"].textContent = state ? "白榆公寓 · 工号 041" : "白榆公寓夜间值守记录";
+    ui["page-title"].innerHTML = route === "monitor" && !state ? "夜班<span>交接</span>" : escape(page.name);
+    ui["page-description"].textContent = state || route !== "monitor" ? page.description : "凌晨 02:17，上一班的椅子还抵在门后。";
+    ui.boot.hidden = Boolean(state);
+    ui["resume-button"].hidden = !(saved || oldShift?.stage >= 5);
+    ui.outcome.hidden = !ending || route === "logbook";
+    ui.workspace.hidden = !state || Boolean(ending && route !== "logbook");
+    if (!ui.system.hasAttribute("data-alarm")) {
+      ui["system-status"].textContent = ending ? "交接记录已封存" : state ? "本班终端在线" : "值守终端待机";
+    }
+    ui.clock.textContent = timeText();
+    for (const item of document.querySelectorAll("nav [data-page]")) {
+      if (item.dataset.page === route) item.setAttribute("aria-current", "page");
+      else item.removeAttribute("aria-current");
+    }
+    if (!ui.workspace.hidden) {
+      const active = document.activeElement;
+      const focusId = active?.dataset.command;
+      const focusArg = active?.dataset.arg;
+      const preserve = ui["page-content"].contains(active) && Boolean(focusId);
+      const views = { monitor: renderMonitor, building: renderBuilding, archive: renderArchive,
+        maintenance: renderMaintenance, dispatch: renderDispatch, logbook: renderLogbook };
+      ui["page-content"].innerHTML = views[route]();
+      if (preserve && !moved) {
+        Array.from(ui["page-content"].querySelectorAll("button:enabled")).find((item) =>
+          item.dataset.command === focusId && item.dataset.arg === focusArg)?.focus({ preventScroll: true });
+      }
+      renderStatus();
+      repaintEvents();
+      paintScene();
+    }
+    if (moved) ui["page-title"].focus({ preventScroll: true });
+  }
+
+  function renderStatus() {
+    const done = state.solved.length;
+    const check = taskIds.map((key) => '<li><b aria-hidden="true">' + (state.solved.includes(key) ? "✓" : "·") + '</b><a data-page="'
+      + tasks[key].page + '" href="' + routeHref(tasks[key].page) + '">' + tasks[key].title
+      + (state.solved.includes(key) ? '<span class="visually-hidden">（已核实）</span>' : "") + "</a></li>").join("");
+    ui["shift-status"].innerHTML = '<div class="card-top"><h2>独立查验</h2><span>' + done + ' / ' + taskIds.length
+      + '</span></div><div class="progress-track" aria-hidden="true" style="--coverage:' + done / taskIds.length * 100
+      + '%"><div></div></div><p>任选两项即可从备用出口离岗。</p><ul class="checklist">' + check + "</ul>";
+  }
+
+
+  function scene(room, status = "现场照明", compact = false) {
+    const style = "--room-image:" + asset(room.image) + ";--room-position:" + room.position;
+    return '<figure class="scene' + (compact ? " compact-scene" : "") + '" data-room="' + room.id
+      + '" style="' + escape(style) + '"><div class="scene-image"></div><div class="scene-shadow"></div>'
+      + '<div class="scene-trace"></div><div class="scene-lines"></div><div class="scene-grain"></div>'
+      + '<div class="scene-overlay scene-top"><span>' + cameraCode(room.id)
+      + '</span><span class="rec"><i></i> ' + status + '</span></div><div class="scene-message" hidden></div>'
+      + '<figcaption class="scene-overlay scene-bottom"><span>' + room.name + "</span><span>" + room.floor + "</span></figcaption></figure>";
+  }
+
+  function already(id) {
+    return state.solved.includes(id);
+  }
+
+  function clueTip(id) {
+    const note = state.notes[id];
+    if (note) return '<div class="field-reading">' + escape(note.text) + "</div>";
+    return '<p>可以先解题，也可以去楼层巡查找' + clues[id].title + "。</p>";
+  }
+
+  function renderMonitor() {
+    const room = roomById[state.camera];
+    const choices = rooms.map((item) => button("camera", "<small>" + cameraCode(item.id) + "</small>" + item.name,
+      item.id, { pressed: state.camera === item.id, className: "action-button" })).join("");
+    const sampled = state.samples?.room === room.id;
+    const packet = sampled ? '<div class="packet"><strong>' + cameraCode(room.id)
+      + ' · 最近三帧</strong><p>' + state.samples.times.map(escape).join("　→　") + "</p></div>" : "";
+    const controls = button("sample", "读取最近三帧", room.id)
+      + button("mark-feed", already("feed") ? "已定位循环源" : "标记这路在循环", room.id, {
+        disabled: already("feed") || !state.sampled.includes(room.id),
+      }) + link("building", "去现场查看", room.id);
+    return section("实时画面", "开放 " + rooms.length + " 路", scene(room, "REC")
+      + '<div class="camera-grid" aria-label="切换摄像头">' + choices + '</div><div class="panel-footer">'
+      + '<div class="controls">' + controls + "</div>" + packet + "</div>", "scene-card")
+      + section("监控对时", already("feed") ? "已核实" : "待查",
+        '<p>循环画面会在第三帧回到原点。任何机位都可以取样。</p>' + clueTip("feed"));
+  }
+
+  function renderBuilding() {
+    const floors = ["RF", "4F", "1F", "B1"];
+    const map = floors.map((floor) => '<div class="floor"><h3>' + floor + '</h3><div class="rooms">'
+      + rooms.filter((room) => room.floor === floor).map((room) => {
+        const found = Object.values(state.notes).some((note) => note.room === room.id && note.field === true);
+        const status = found ? "已取得线索" : state.visited.includes(room.id) ? "已到访" : "可巡查";
+        return '<button class="room-card" type="button" data-command="visit" data-arg="' + room.id + '" aria-pressed="'
+          + (room.id === state.room) + '"' + (found ? " data-evidence" : "") + ">" + room.name + "<small>" + status + "</small></button>";
+      }).join("") + "</div></div>").join("");
+    const room = roomById[state.room];
+    const clueId = Object.keys(clues).find((id) => state.caseFile.roomFor[id] === room.id);
+    const clueAction = clueId
+      ? button("field-clue", state.notes[clueId] ? "复看" + clues[clueId].title : "检查这里留下的" + clues[clueId].title, clueId)
+      : "";
+    const choices = room.hotspots.map(([id, label]) => button("inspect", label, id)).join("")
+      + button("lamp", state.lampOff ? "开手电" : "关手电", "", { pressed: state.lampOff });
+    const extra = room.id === "rooftop" || room.id === "booth" ? link("dispatch", "前往调度台")
+      : room.id === "archive" ? link("archive", "打开档案终端")
+      : room.id === "switchroom" ? link("maintenance", "打开维修终端")
+        : room.id === "stair" ? button("finish", "从备用楼梯离岗", "relieved", { disabled: state.solved.length < 2 || Boolean(resultQueued) }) : "";
+    return section("楼层图", state.visited.length + " / " + rooms.length + " 到访",
+      '<div class="room-map">' + map + "</div>")
+      + section(room.name, room.floor, scene(room, "现场")
+        + '<div class="panel-footer"><div class="field-reading" id="field-reading">' + escape(state.fieldText || room.entrance)
+        + '</div><div class="controls">' + choices + clueAction + extra + "</div></div>", "scene-card");
+  }
+
+  function renderArchive() {
+    const room = roomById.archive;
+    const slips = state.caseFile.slips.map((id, index) =>
+      button("check-slip", "<small>交接 " + String.fromCharCode(65 + index) + " 联</small><br>铅封末号 " + id,
+        id, { disabled: already("dossier") })).join("");
+    const notes = state.paperText ? '<div class="field-reading">' + escape(state.paperText) + "</div>" : "";
+    const tapes = ["a", "b"].map((id) => button("listen", "回听 " + id.toUpperCase() + " 面", id,
+      { pressed: state.listened === id })).join("");
+    const playback = state.listened
+      ? '<div class="recording"><strong>磁带 ' + state.listened.toUpperCase() + " 面</strong><p>"
+        + escape(track(state.listened).text) + "</p></div>"
+      : "";
+    const votes = ["a", "b"].map((id) => button("trust", "确认 " + id.toUpperCase() + " 面是原带", id, {
+      disabled: already("tape") || state.heard.length < 2,
+    })).join("");
+    return section("归档桌", "纸本 / 磁带", scene(room, "低照度", true), "scene-card photo-only")
+      + section("被调包的底单", already("dossier") ? "已核实" : "待查",
+        "<p>三份同工号的底单刚从机器出来。核对背面的铅封末号。</p>" + clueTip("dossier")
+        + notes + '<div class="puzzle-options">' + slips + "</div>")
+      + section("同声磁带", already("tape") ? "已核实" : "待查",
+        "<p>两面像是同一个人录的。对照它们要求你做的事，找出原录音。</p>"
+        + '<div class="controls">' + tapes + "</div>" + playback + '<div class="controls vote">' + votes + "</div>");
+  }
+
+  function renderMaintenance() {
+    const done = already("power");
+    const completed = state.caseFile.order.slice(0, done ? 3 : state.breakerAt);
+    const controls = Object.entries(breakers).map(([id, label]) => button("breaker", label + (completed.includes(id) ? " · 已合闸" : ""),
+      id, { disabled: done || completed.includes(id), risk: id === "intercom" })).join("");
+    return section("备用配电屏", "应急", scene(roomById.switchroom, "低照度", true), "scene-card photo-only")
+      + section("恢复应急回路", done ? "已核实" : "待查",
+        "<p>三路需要依次合闸。保险跳开后可以重新尝试。</p>" + clueTip("power")
+        + '<p class="breaker-state">已恢复 ' + completed.length + ' / 3 路</p><div class="puzzle-options">' + controls + "</div>")
+      + section("楼内回声线路", state.quietLine ? "已隔离" : "接通中",
+        "<p>隔离它会让门口安静一阵。你仍然可以巡查并使用异地外线。</p>"
+        + '<div class="controls">' + button("isolate", state.quietLine ? "回声线路已隔离" : "隔离楼内回声", "", { disabled: state.quietLine }) + "</div>");
+  }
+
+  function renderDispatch() {
+    const channels = frequencies.map((freq) => button("tune", freq + " MHz", freq, { pressed: state.tuned === freq })).join("");
+    const enough = state.solved.length >= 2;
+    const outside = already("radio");
+    const ready = resultQueued !== null;
+    const dial = button("probe-line", "试听信号", "", { disabled: !state.tuned || outside })
+      + button("connect", "锁定并接通", "", { disabled: !state.tuned || outside });
+    const routeChoices = button("finish", "走备用楼梯离开", "relieved", { disabled: !enough || ready })
+      + button("finish", "发底稿，请外线见证", "witnessed", { disabled: !outside || state.solved.length < 3 || ready })
+      + button("finish", "使用系统签收", "filed", { disabled: !enough || ready, risk: true })
+      + button("finish", "直接给门外的人开门", "replaced", { disabled: ready, risk: true });
+    return section("外线调度屏", "远端待命", scene(roomById.booth, "室内", true), "scene-card photo-only")
+      + section("异地联络", outside ? "已核实" : "待查", "<p>同一根天线上有四路声音。最响的回声来自楼内。</p>"
+        + clueTip("radio") + '<div class="puzzle-options frequency-options">' + channels + "</div>"
+        + '<div class="controls vote">' + dial + "</div>" + (state.radioText ? '<div class="recording"><strong>频道回应</strong><p>'
+          + escape(state.radioText) + "</p></div>" : ""))
+      + section("门禁与离岗", ready ? "正在交接" : "门锁闭合",
+        "<p>任选两项查验即可走备用出口。接通外线并完成至少三项，可请楼外的人见证。</p>"
+        + '<div class="controls">' + button("peephole", "查看门外") + link("building", "巡查值班室", "booth") + "</div>"
+        + '<div class="puzzle-options">' + routeChoices + "</div>");
+  }
+
+  function renderLogbook() {
+    const items = Object.values(state.notes);
+    const notes = items.length ? '<dl class="notes-list">' + items.map((item) => "<div><dt>" + escape(item.title)
+      + "</dt><dd>" + escape(item.text) + "</dd>" + (item.field && owns(roomById, item.room)
+        ? '<dd>' + link("building", "回到" + escape(roomById[item.room].name), item.room) + "</dd>" : "") + "</div>").join("") + "</dl>"
+      : "<p>这班还没抄录线索。可以去不同楼层现场检查。</p>";
+    const opening = ending ? section("本班交接", "已封存",
+      "<p>" + escape(endings[ending].title) + ' · 已见结局 ' + seenEndings.size + " / " + Object.keys(endings).length + "</p>"
+      + '<div class="controls">' + button("restart", "接下一班", "", { className: "primary" }) + "</div>") : "";
+    return opening + '<div class="logbook-grid">' + section("抄录线索", String(items.length), notes)
+      + section("本班完整记录", "终端日志", '<div id="ledger-events">' + eventList(state.events) + "</div>") + "</div>"
+      + (ending ? "" : section("继续巡查", "", '<div class="controls">' + link("building", "打开楼层图")
+        + link("monitor", "回监控台") + link("dispatch", "前往调度台") + "</div>"));
+  }
+
+
+  function addNote(key, title, text, room, field = false) {
+    state.notes[key] = { title, text, room, field };
+    save();
+  }
+
+  function complete(id, message) {
+    if (already(id)) return;
+    state.solved.push(id);
+    log(message);
+    updateFeedback(message);
+    shiftAudio.effect("confirm");
+    save();
+    render();
+  }
+
+  function pickup(id) {
+    if (!owns(clues, id) || state.caseFile.roomFor[id] !== state.room) return;
     const file = state.caseFile;
-    const side = (id) => id.toUpperCase() + " 面";
-    switch (state.stage) {
-      case 5: {
-        const connected = file.breakerOrder.slice(0, state.breakerAt);
-        return Object.entries(breakerLabels).map(([id, label]) =>
-          ["breaker-" + id, (connected.includes(id) ? "已合闸 · " : "合闸 · ") + label, false, connected.includes(id)]
-        );
-      }
-      case 6:
-        if (!state.archiveOpen) return [["scan-shelf", "拉近档案架画面"]];
-        return ["a", "b"].map((id) => [
-          "stub-" + id, "取 " + id.toUpperCase() + " 联 · 铅封末号 " + (file.trueSlip === id ? file.seal : file.falseSeal),
-        ]);
-      case 7: {
-        const choices = ["a", "b"].map((id) => ["listen-" + id, "回听磁带 " + side(id), false]);
-        if (state.tapeHeard.length === 2) {
-          choices.push(["trust-a", "将 A 面标为原带"], ["trust-b", "将 B 面标为原带"]);
-        }
-        return choices;
-      }
-      case 8:
-        return [
-          ...frequencies.map((freq) => ["tune-" + freq, freq + " MHz", false, false, state.tuned === freq]),
-          ["lock-frequency", "锁定所选频率", false, !state.tuned],
-        ];
-      case 9:
-        if (!state.sampledStairs) return [["sample-stairs", "提取两路楼梯画面"]];
-        return [
-          ["view-frame-a", "回放 A 路"],
-          ["view-frame-b", "回放 B 路"],
-          ["frame-a", "导出 A 路", false, state.reviewedFrames.length < 2],
-          ["frame-b", "导出 B 路", false, state.reviewedFrames.length < 2],
-          ["skip-frame", "放弃导出，回到门厅"],
-        ];
-      case 10:
-        return [
-          ["sign", "使用纸本交接单"],
-          ["send", "向外线发出三份底稿", false, !canSend()],
-          ["auto-sign", "接受系统代签", true],
-        ];
-      default:
-        return [];
+    const room = roomById[state.room];
+    const messages = {
+      feed: "离线副盘检查范围：" + file.cameraSet.map(cameraCode).join("、") + "。其中一路每三帧回到原点。",
+      dossier: "本班真底单的铅封末两位：" + file.correctSeal + "。章印在纸背，复写件没有压痕。",
+      power: "应急合闸次序：" + file.order.map((key) => breakers[key]).join(" → ") + "。旧对讲已经报废，跳过。",
+      radio: "本班备案的外线：" + file.frequency + " MHz。功放里最响的回声是楼内回送。",
+    };
+    if (!state.notes[id]) {
+      addNote(id, clues[id].title, messages[id], room.id, true);
+      log("在" + room.name + "抄下" + clues[id].title + "。");
+      shiftAudio.effect("paper");
     }
+    state.fieldText = messages[id];
+    updateFeedback("已记下" + clues[id].title + "，之后可在值守记录里复看。");
+    save();
+    render();
   }
 
-  function canSend() {
-    return Boolean(state.notes.stub && state.verifiedTape && state.exitRecorded);
-  }
-
-  function switchBreaker(id) {
-    const order = state.caseFile.breakerOrder;
-    if (order[state.breakerAt] !== id) {
-      state.breakerAt = 0;
-      state.stageSignal = "顺序不对，保险跳回了初始位。去四楼走廊核对巡检卡后可以重试。";
-      audio.effect("breaker");
-      glitch("drop", 710);
-      signal("保险跳闸。远端负载仍在变化。");
-      log("配电次序错误，三个开关复位。", true);
-      renderTasks();
-      return;
-    }
-
-    state.breakerAt++;
-    audio.effect("breaker");
-    if (state.breakerAt < order.length) {
-      state.stageSignal = "已恢复 " + state.breakerAt + " / " + order.length + " 路线路。";
-      renderTasks();
-      return;
-    }
-    if (!perform("线路合上了。监控总机正在读备用盘。")) return;
-    signal("总机记录的最后一次供电：上一个雨夜。", 4900);
-    later(850, () => {
-      audio.effect("relay");
-      state.figures[4] = "distant";
-      updateCameraEffects();
-    }, 5);
-    later(2750, () => {
-      log("档案室机位从旧主机中恢复。");
-      setStage(6);
-    }, 5);
-  }
-
-  function scanShelves() {
-    if (!perform("镜头转向档案架。先找配电间的铅封末号。")) return;
-    signal("档案桌上的灯亮着，椅子却正在往外挪。", 4800);
-    audio.effect("paper");
-    glitch("scan", 2600);
-    later(2500, () => {
-      state.archiveOpen = true;
-      state.busy = false;
-      state.stageSignal = "两份底单同样写着 041。按配电间移交条上的铅封末号取一份。";
-      renderTasks();
-    }, 6);
-  }
-
-  function takeStub(id) {
-    const file = state.caseFile;
-    if (id !== file.trueSlip) {
-      state.stageSignal = "纸背是一张刚打印出来的值班照。把复印件放回去，核对铅封后再选。";
-      audio.effect("paper");
-      signal("复印时间：明晚 02:17。", 3300);
-      once("false-stub", () => log("错拿复写联，档案照上多出了第二把椅子。", true));
-      renderTasks();
-      return;
-    }
-    if (!perform("铅封末号一致。底单背面夹着一小截磁带盒。")) return;
-    remember("stub", "原始签收联 · 铅封尾号 " + file.seal + "。右上角手写外线频率 " + file.frequency + " MHz。");
-    audio.effect("paper");
-    later(1550, () => {
-      log("取得底单及一盘双面磁带。");
-      setStage(7);
-    }, 6);
-  }
-
-  function playTape(side) {
-    const name = state.caseFile.trueSide === side ? "tape" : "copy";
-    if (!state.tapeHeard.includes(side)) state.tapeHeard.push(side);
-    if (name === "copy") {
-      signal("这面磁带的底噪里，有另一个声音先你半拍开口。", 5100);
-      audio.effect("relay");
-    } else {
-      signal("磁带里有人敲桌。和门外的敲法不一样。", 5100);
-    }
-    playback(name, 6800);
-    remember(side === "a" ? "tapeA" : "tapeB", recordings[name].text);
-    state.stageSignal = state.tapeHeard.length === 2
-      ? "上一班用底单记频率。两面的说法对不上，标记可信的一面。"
-      : "翻到另一面。对照它提到的频段和工号。";
-    renderTasks();
-  }
-
-  function trustTape(side) {
-    if (state.tapeHeard.length !== 2 || !perform("正在从磁带盒取出楼顶应急天线的接线图。")) return;
-    state.verifiedTape = state.caseFile.trueSide === side;
-    hidePlayback();
-    audio.effect("relay");
-    signal(state.verifiedTape ? "磁带头的手写日期与底单一致。" : "磁带带头上印着白榆公寓今天的开机时间。", 3400);
-    later(2050, () => {
-      log("旧天线已接入。可以调到纸本标注的频率。");
-      setStage(8);
-    }, 7);
-  }
-
-  function tune(freq) {
-    state.tuned = freq;
-    const good = freq === state.caseFile.frequency;
-    audio.radio(frequencies.indexOf(freq), good);
-    state.stageSignal = good ? "听到很轻的载波。偶尔有一个人换气。" :
-      "信号格几乎全满；这个声音比天台的雨还清楚。";
-    renderTasks();
-  }
-
-  function lockFrequency() {
-    if (!state.tuned) return;
-    if (state.tuned !== state.caseFile.frequency) {
-      playback("mimic", 4200);
-      signal("回声先于你抵达。发射端仍在楼内。", 4200);
-      state.stageSignal = "这路是楼内回送。翻看底单右上角的外线频率，重新调谐。";
-      log("锁定失败。发射端回报：本地。", true);
-      renderTasks();
-      return;
-    }
-    if (!perform("外线正在应答。等它先说话。")) return;
-    audio.radio(frequencies.indexOf(state.tuned), true);
-    signal("有人在外面等你。雨声晚了两秒才传过来。", 5700);
-    later(600, () => playback("witness", 5600), 8);
-    later(2700, () => {
-      state.figures[6] = "distant";
-      updateCameraEffects();
-    }, 8);
-    later(4650, () => {
-      log("外线应答。对方让你核对备用楼梯的原始画面。");
-      setStage(9);
-    }, 8);
-  }
-
-  function sampleStairs() {
-    if (!perform("正在把两路画面拆开逐帧检查。")) return;
-    signal("画面慢了七秒。脚步声却提早一层楼响起。", 4600);
-    audio.effect("footsteps");
-    later(770, () => {
-      state.figures[7] = "distant";
-      updateCameraEffects();
-      glitch("loop", 2200);
-    }, 9);
-    later(2550, () => {
-      state.sampledStairs = true;
-      state.busy = false;
-      state.stageSignal = "两路画面同时录了下来。逐一回放，找出时间持续向前的那一路。";
-      renderTasks();
-    }, 9);
-  }
-
-  function viewFrame(id) {
-    if (!state.reviewedFrames.includes(id)) state.reviewedFrames.push(id);
-    const real = id === state.caseFile.realFrame;
-    const last = real ? "08" : "06";
-    state.stageSignal = id.toUpperCase() + " 路时码　04:12:06 → 04:12:07 → 04:12:" + last;
-    glitch(real ? "scan" : "loop", 2400);
-    audio.effect(real ? "footsteps" : "rewind");
-    signal(real ? "第三帧的声控灯已经灭了。" : "第三帧又回到了灯亮之前。");
-    renderTasks();
-  }
-
-  function exportFrame(id) {
-    if (id && state.reviewedFrames.length < 2) return;
-    if (id && id !== state.caseFile.realFrame) {
-      audio.effect("rewind");
-      glitch("loop", 1200);
-      signal("02:17:00　02:17:01　02:17:00");
-      state.stageSignal = "这一路在循环同一秒。还有另一路，找时码有连续变化的。";
-      renderTasks();
-      return;
-    }
-    if (!perform(id ? "最后一帧已经写入离线档。" : "正在回收两路楼梯回传。")) return;
-    if (id) {
-      state.exitRecorded = true;
-      remember("exit", id.toUpperCase() + " 路原始画面。时码连续，影子在照明落下以后仍然向楼外走动。");
-    }
-    later(1500, () => setStage(10), 9);
-  }
-
-  function closeShift(route) {
-    const ending = route === "send" ? "witnessed"
-      : route === "sign" && state.reportedUnknown && state.cutLine ? "relieved" : "filed";
-    if (route === "send" && !canSend()) return;
-    if (!perform(route === "send" ? "外线逐份核对底稿。屋里突然安静下来。" : "系统正在打印交接单。")) return;
-    hidePlayback();
-    audio.effect("paper");
-    later(650, () => {
-      signal(ending === "filed" ? "签名笔动了。你没有把手放过去。" : "门外有人把钥匙插进锁孔。");
-      if (ending === "filed") {
-        glitch("loop", 1500);
-        audio.effect("rewind");
-      } else {
-        state.figures[0] = "distant";
-        updateCameraEffects();
-        audio.effect("key");
-      }
-    }, 10);
-    later(3250, () => finish(ending), 10);
-  }
-
-  function extensionAction(id) {
-    if (id.startsWith("breaker-")) return switchBreaker(id.slice(8));
-    if (id.startsWith("stub-")) return takeStub(id.slice(5));
-    if (id.startsWith("listen-")) return playTape(id.slice(7));
-    if (id.startsWith("trust-")) return trustTape(id.slice(6));
-    if (id.startsWith("tune-")) return tune(id.slice(5));
-    if (id.startsWith("view-frame-")) return viewFrame(id.slice(11));
-    if (id.startsWith("frame-")) return exportFrame(id.slice(6));
-    switch (id) {
-      case "scan-shelf": return scanShelves();
-      case "lock-frequency": return lockFrequency();
-      case "sample-stairs": return sampleStairs();
-      case "skip-frame": return exportFrame(null);
-      case "sign": case "auto-sign": case "send": return closeShift(id);
-    }
-  }
-
-  const actions = {
-    inspect: inspectLobby,
-    unidentified: () => classifyHall(true),
-    resident: () => classifyHall(false),
-    replay: replayLift,
-    cut: () => handleBasement(true),
-    answer: () => handleBasement(false),
-    hold: () => settleDoor(true),
-    open: () => settleDoor(false),
+  const fieldVisuals = {
+    "room404:tv": { trace: "reflection", image: "hall", message: "黑屏在重播你经过走廊时的画面。" },
+    "laundry:washer": { trace: "reflection", image: "panel-hand", message: "滚筒转完一圈后，玻璃上多了一块指印。" },
+    "utility:hatch": { distortion: "dark", message: "照明射进检修口。深处的东西挡住了回光。" },
+    "booth:chair": { distortion: "hold", message: "你推回椅子，监控画面里的那把仍然挡着门。" },
+    "lobby:boxes": { trace: "reflection", image: "copier-face", message: "某个投递格的玻璃里映着一张没有姓名的工牌照。" },
+    "rooftop:rain": { trace: "reflection", image: "rain-glass", message: "玻璃上那道水痕向上积成了一小片。" },
+    "stair:rail": { distortion: "zoom", message: "手电打到下方时，扶手还在轻微地晃。" },
   };
 
-  function finish(id) {
-    const ending = endings[id];
-    hidePlayback();
-    clearScare();
-    if (ui["door-view"].open) ui["door-view"].close();
-    state.mode = "ended";
-    state.clockOverride = ending.clock;
-    queue = [];
-    checkpoint = null;
-    store(checkpointKey, null);
-    discovered.add(id);
-    store("baiyu-night-shift-endings", [...discovered]);
-    ui["end-label"].textContent = ending.label;
-    ui["ending-title"].textContent = ending.title;
-    ui["ending-text"].textContent = ending.text;
-    ui["ending-count"].textContent = "已见结局 " + discovered.size + " / " + Object.keys(endings).length;
-    ui["signal-note"].hidden = true;
-    ui["end-screen"].hidden = false;
-    ui["ending-title"].focus();
-    ui.connection.textContent = "值守记录已封存";
-    log(ending.label, id !== "relieved");
-    renderClock();
-    renderCamera();
-    renderTasks();
-    syncAudio();
+  function switchLamp() {
+    state.lampOff = !state.lampOff;
+    if (state.lampOff) {
+      state.heat = Math.max(0, state.heat - 0.35);
+      updateFeedback("手电熄灭。靠听声也能继续巡查。");
+    } else {
+      updateFeedback("手电照到近处。墙角的阴影往外缩了一点。");
+    }
+    shiftAudio.effect("switch");
+    save();
+    render();
   }
 
-  function openPeephole() {
-    if (!interactive() || state.busy) return;
-    const danger = state.stage >= 2 || state.knocks >= 1;
-    const opening = ++state.peepholeVisit;
-    const lens = ui.lens;
-    lens.removeAttribute("data-peer");
-    lens.style.setProperty("--lens", asset(danger ? "service-stair" : "hall"));
-    ui["door-description"].textContent = danger
-      ? "声控灯亮着，楼梯门留了一道缝。门口没有人。"
-      : "走廊的声控灯刚灭。猫眼外侧起了雾。";
-    ui["door-view"].showModal();
-    audio.effect(danger ? "breath" : "switch");
-    if (!danger) return;
+  function inspect(id) {
+    const room = roomById[state.room];
+    const action = room.hotspots.find(([key]) => key === id);
+    if (!action) return;
+    const [, label, report, sound] = action;
+    const mark = room.id + ":" + id;
+    const first = !state.inspected.includes(mark);
+    if (first) {
+      state.inspected.push(mark);
+      state.heat = Math.min(12, state.heat + .72);
+      addNote(mark, room.name + " · " + label, report, room.id);
+      log(room.name + "留下了一条观察。");
+    }
+    state.fieldText = report;
+    updateFeedback(label + " · 观察已记录。");
+    shiftAudio.effect(sound);
+    if (first && owns(fieldVisuals, mark)) sceneCue({ ...fieldVisuals[mark], duration: 4400 });
+    if (id === "peephole") showPeephole();
+    if (first && room.id === state.caseFile.intrusion) {
+      later(span(2300, 4800), () => {
+        if (contextRoom() !== room.id || route !== "building") return;
+        shiftAudio.effect("breath");
+        state.discoveries[room.id] = state.discoveries[room.id] ? "near" : "far";
+        sceneCue({ message: "光落下之后，这里多出了一道影子。", duration: 3800 });
+      });
+    }
+    save();
+    render();
+  }
 
-    const wait = 2200 + Math.random() * 3600;
-    const portrait = state.stage >= 8 ? "rain-glass" : "threshold";
-    later(wait, () => {
-      if (!ui["door-view"].open || opening !== state.peepholeVisit) return;
-      const surprise = state.stage >= 3 && Math.random() < .19 && !state.rareConsumed && !settings.gentle;
-      if (surprise) {
-        fright(state.stage >= 8 ? "glass" : "squeeze");
-      } else {
-        lens.style.setProperty("--peer", asset(portrait));
-        lens.dataset.peer = "";
-        ui["door-description"].textContent = Math.random() < .5
-          ? "楼梯门缓慢合上，猫眼的玻璃内侧留了一指宽的雾。"
-          : "外面的人影没动。它的反光在往门口走。";
-        audio.effect("breath");
+  function collectFrames(room) {
+    if (!owns(roomById, room) || room !== state.camera) return;
+    const looping = room === state.caseFile.falseFeed;
+    const offset = (state.caseFile.clockOffset + rooms.indexOf(roomById[room])) % 50;
+    const base = 137 * 60 + offset;
+    const number = (seconds) => pad(Math.floor(seconds / 3600)) + ":" + pad(Math.floor(seconds / 60) % 60) + ":" + pad(seconds % 60);
+    state.samples = { room, times: [base, base + 1, base + (looping ? 0 : 2)].map(number) };
+    if (!state.sampled.includes(room)) state.sampled.push(room);
+    updateFeedback("三帧已取样。对照第一帧和第三帧的时码。");
+    shiftAudio.effect(looping ? "rewind" : "switch");
+    sceneCue({ distortion: looping ? "hold" : "zoom", duration: 2200,
+      message: looping ? "灯灭过一次。画面却回到了灯亮那一帧。" : "三帧时间连续，拾音器里还有远处的风。" });
+    save();
+    render();
+  }
+
+  function flagFeed(room) {
+    if (already("feed") || !state.sampled.includes(room) || !owns(roomById, room)) return;
+    if (room !== state.caseFile.falseFeed) {
+      updateFeedback(cameraCode(room) + " 的时码连续。可以继续查其他机位。");
+      shiftAudio.effect("switch");
+      log("排除了" + cameraCode(room) + " 的循环。");
+      return;
+    }
+    addNote("verified-feed", "已保存的对时副盘", cameraCode(room) + "：" + roomById[room].name
+      + "。第三帧回到了第一帧。已把原始数据保留到桌面。", room);
+    complete("feed", "定位了循环监控。轮播列表仍可访问。");
+  }
+
+  function checkSlip(seal) {
+    if (already("dossier") || !state.caseFile.slips.includes(seal)) return;
+    shiftAudio.effect("paper");
+    if (seal !== state.caseFile.correctSeal) {
+      state.paperText = "纸背很平。工号相同，但底部的压印是印上去的。";
+      state.heat = Math.min(12, state.heat + .2);
+      updateFeedback("这份是复印件。把它放回原位，再查另一份。");
+      sceneCue({ message: "纸背还印着一把椅子。", distortion: "hold", duration: 2500 });
+      log("验出铅封末号 " + seal + " 是伪造的。", true);
+      save();
+      render();
+      return;
+    }
+    state.paperText = "纸背有真实压痕，左上角抄着" + state.caseFile.paperSet + "。";
+    addNote("verified-paper", "已验真的交接底单",
+      "铅封 " + seal + "；记有紧急出口权限。右上抄着 " + state.caseFile.frequency + " MHz。", "archive");
+    complete("dossier", "原始底单已封进值班袋。");
+  }
+
+  function track(side) {
+    return side === state.caseFile.side ? voices.original : voices.duplicate;
+  }
+
+  function play(voice) {
+    state.lastVoiceAt = state.elapsed;
+    shiftAudio.speak(voice.file, voice.pan);
+  }
+
+  function listen(side) {
+    if (side !== "a" && side !== "b") return;
+    const voice = track(side);
+    state.listened = side;
+    if (!state.heard.includes(side)) state.heard.push(side);
+    play(voice);
+    updateFeedback(state.heard.length === 2 ? "两面都有存档。对照内容，标出原带。"
+      : "本面已记录。可以翻到另一面比较。");
+    if (voice === voices.duplicate) {
+      sceneCue({ message: "另一口气先半拍进入了话筒。", duration: 4700 });
+    }
+    save();
+    render();
+  }
+
+  function identifyTape(side) {
+    if (already("tape") || state.heard.length < 2 || (side !== "a" && side !== "b")) return;
+    if (side !== state.caseFile.side) {
+      updateFeedback("这面带的证词与纸面守则冲突。核对后可以重新归档。");
+      log("录音上的工号比说话声先出现。", true);
+      shiftAudio.effect("rewind");
+      return;
+    }
+    addNote("verified-tape", "原始磁带", side.toUpperCase() + " 面留有手写日期。"
+      + "原声要求使用纸本频段，遇到回声时要保持沉默。", "archive");
+    complete("tape", "真录音已标注，复写声道已分离。");
+  }
+
+  function toggleBreaker(id) {
+    if (!owns(breakers, id) || already("power")) return;
+    const order = state.caseFile.order;
+    shiftAudio.effect("breaker");
+    if (order[state.breakerAt] !== id) {
+      state.breakerAt = 0;
+      updateFeedback("保险跳了，三路已复位。可以再对照巡检卡尝试。"
+        + (id === "intercom" ? " 旧对讲接通时，有人把话筒拿起来了。" : ""));
+      sceneCue({ distortion: "dark", duration: 1450, message: "应急电表仍然显示出一笔负载。" });
+      log(id === "intercom" ? "旧对讲在没通电时仍能摘机。" : "复位顺序不符，断路器回弹。", true);
+      save();
+      render();
+      return;
+    }
+    state.breakerAt++;
+    if (state.breakerAt === order.length) {
+      addNote("verified-power", "已验真的应急回路", "走廊灯、档案灯和监控总机已按巡检卡顺序合闸。", "switchroom");
+      complete("power", "应急灯依次亮起。备用楼梯有照明了。");
+      return;
+    }
+    updateFeedback("已恢复 " + state.breakerAt + " 路。剩下的按维修顺序合闸。");
+    save();
+    render();
+  }
+
+  function isolate() {
+    if (state.quietLine) return;
+    state.quietLine = true;
+    state.heat = Math.max(0, state.heat - 2.5);
+    shiftAudio.effect("relay");
+    log("隔离了楼内回声线路。");
+    updateFeedback("值班室里只剩风扇和雨声。");
+    save();
+    render();
+  }
+
+  function tune(frequency) {
+    if (!frequencies.includes(frequency)) return;
+    state.tuned = frequency;
+    state.radioText = "";
+    shiftAudio.radio(frequencies.indexOf(frequency), false);
+    updateFeedback("已转到 " + frequency + " MHz，可以试听或锁定。");
+    save();
+    render();
+  }
+
+  function checkRadio(lock = false) {
+    if (!state.tuned || already("radio")) return;
+    const clear = state.tuned === state.caseFile.frequency;
+    shiftAudio.radio(frequencies.indexOf(state.tuned), clear);
+    if (clear) {
+      play(voices.outside);
+      state.radioText = voices.outside.text;
+    } else {
+      if (lock || Math.random() < .5) play(voices.mimic);
+      state.radioText = lock ? voices.mimic.text : "声音很近。中央声道拾取到一个与远端同步的回声。";
+    }
+    if (lock && clear) {
+      addNote("verified-radio", "异地联络存根", state.tuned + " MHz 已应答。远端值守员要求留一份纸本或离线记录。", "booth");
+      complete("radio", "外线已接通。它听得到雨之外的声音。");
+    } else {
+      updateFeedback(lock ? "这路回送来自公寓里，外线仍可重试。" : "可以对照回送声和记下的频率。");
+      if (lock) {
+        log("楼内回送源试图用同一工号应答。", true);
+        sceneCue({ message: "发射端：值班室内。", duration: 4300 });
       }
-      once("peephole-after", () => log("猫眼外的声控灯在同一秒内亮了两次。", true));
-    }, state.stage);
+      save();
+      render();
+    }
   }
 
-  const ambient = [
-    {
-      key: "steps", earliest: 0,
-      run() {
-        audio.effect("footsteps");
-        signal("拾音记录：一步、两步、三步。还有一步在你这一侧。");
-      },
-    },
-    {
-      key: "knocks", earliest: 1,
-      run() {
-        state.knocks++;
-        audio.effect("knock");
-        log("门铃没有通电，门外却敲了三下。", true);
-      },
-    },
-    {
-      key: "shadow", earliest: 0, rooms: [0, 1, 3, 4, 6, 7],
-      run() {
-        const room = state.camera;
-        state.figures[room] = state.figures[room] ? "" : "distant";
-        updateCameraEffects();
-        audio.effect("breath");
-        signal(room === 6 ? "雨水只落在门槛外。门槛里有刚留下的脚印。" : "画面检测到遮挡，帧计数没有中断。");
-      },
-    },
-    {
-      key: "mirror", earliest: 2, rooms: [0, 2, 6, 7],
-      run() {
-        glimpse(state.stage >= 8 ? "rain-glass" : "wet-eye", 3600, "reflection");
-        audio.effect("relay");
-        signal("反光移动。画面里的物件没有移动。");
-      },
-    },
-    {
-      key: "clock", earliest: 2,
-      run() {
-        if (state.clockOverride) return;
-        state.clockOverride = "02:17";
-        glitch("loop", 2650);
-        audio.effect("rewind");
-        log("终端时间回到接班前。对讲声还没倒回去。", true);
-        later(3750, () => { state.clockOverride = null; });
-      },
-    },
-    {
-      key: "electrical", earliest: 5, rooms: [1, 3, 4, 5],
-      run() {
-        audio.effect("breaker");
-        glitch("outage", 1600);
-        if (state.camera === 4) glimpse("panel-hand", 3200, "trace");
-        signal("市电已经切断。总机仍监测到负载。");
-      },
-    },
-    {
-      key: "paper", earliest: 6, rooms: [4, 5, 7],
-      run() {
-        audio.effect("paper");
-        if (state.camera === 5) glimpse("copier-face", 3400, "trace");
-        signal("终端收到下一班的签收单，签收人的位置还空着。");
-      },
-    },
-    {
-      key: "waits", earliest: 8, rooms: [6, 7],
-      run() {
-        glimpse(state.camera === 7 ? "ceiling-face" : "rain-glass", 3500, "trace");
-        audio.effect("breath");
-        signal("信号源在屋内，天线却还在屋顶转动。");
-      },
-    },
-    {
-      key: "linger", earliest: 3, rooms: [1, 3, 6, 7], linger: true,
-      run() {
-        const camera = state.camera;
-        signal("监控冻结。录像里的雨还在下。", 5200);
-        audio.effect("rewind");
-        glitch("loop", 2400);
-        const canStartle = !state.rareConsumed && !settings.gentle && Math.random() < .29;
-        later(1800 + Math.random() * 1350, () => {
-          if (state.camera !== camera || state.busy || !interactive()
-              || state.elapsed - state.lastControlAt < 3900) return;
-          if (canStartle) fright(camera >= 6 ? "overhead" : "glass");
-          else {
-            state.figures[camera] = "closer";
-            updateCameraEffects();
-            log("冻结的两帧之间，监控里多了一道影子。", true);
-          }
-        }, state.stage);
-      },
-    },
+  function showPeephole() {
+    if (ui.detail.open || ending) return;
+    const image = state.discoveries.booth ? "threshold" : "service-stair";
+    ui["detail-title"].textContent = "门外猫眼";
+    ui["detail-body"].innerHTML = '<div class="lens" style="--lens:' + escape(asset(image)) + '"></div>'
+      + '<p id="peephole-note">声控灯只照到半面墙。门外没有人应答。</p>';
+    ui.detail.showModal();
+    const when = state.elapsed;
+    later(span(2500, 5700), () => {
+      const note = byId("peephole-note");
+      if (!note || !ui.detail.open || state.lastPeek !== when) return;
+      note.textContent = "猫眼的玻璃内侧起了雾。有人在另一头把手指贴上去。";
+      note.previousElementSibling.style.setProperty("--lens", asset("threshold"));
+      shiftAudio.effect("knock");
+      if (!preferences.gentle && canManifest() && Math.random() < .58) manifest("lens");
+    });
+    state.lastPeek = when;
+  }
+
+  function scheduleEnding(id) {
+    if (!owns(endings, id) || resultQueued) return;
+    if ((id === "filed" || id === "relieved") && state.solved.length < 2) return;
+    if (id === "witnessed" && (!already("radio") || state.solved.length < 3)) return;
+    resultQueued = id;
+    finishesAt = state.elapsed + 3000;
+    const spooky = id === "replaced" || id === "filed";
+    shiftAudio.effect(spooky ? "key" : "paper");
+    if (id === "replaced") {
+      updateFeedback("锁舌退回去。门外的人和你一起往后退了一步。");
+      sceneCue({ distortion: "dark", message: "终端发现另一份 041 登录记录。", duration: 3000 });
+    } else if (id === "filed") {
+      updateFeedback("签名笔自己动了。落款的工号排在明天。");
+      sceneCue({ distortion: "hold", trace: "reflection", image: "copier-face", duration: 2700 });
+    } else {
+      updateFeedback(id === "witnessed" ? "楼外的人确认收到时间、地点和工号。" : "照明一路亮到出口。门缝下面能看到雨。");
+    }
+    render();
+  }
+
+  function endNow() {
+    ending = resultQueued;
+    resultQueued = null;
+    finishesAt = 0;
+    seenEndings.add(ending);
+    write(endingsKey, [...seenEndings]);
+    write(shiftKey, null);
+    saved = null;
+    ui.scare.hidden = true;
+    if (ui.detail.open) ui.detail.close();
+    log(endings[ending].label, ending !== "relieved");
+    write(completedKey, { result: ending, record: state });
+    updateEndingCopy();
+    syncAudio();
+    render();
+    (route === "logbook" ? ui["page-title"] : ui["end-title"]).focus();
+  }
+
+  function updateEndingCopy() {
+    ui["end-label"].textContent = endings[ending].label;
+    ui["end-title"].textContent = endings[ending].title;
+    ui["end-story"].textContent = endings[ending].story;
+    ui["end-count"].textContent = "已见结局 " + seenEndings.size + " / " + Object.keys(endings).length;
+  }
+
+
+  const incidents = [
+    { id: "steps", sound: "footsteps", line: "拾音器录到三步。第四步落在离话筒最近的地方。", note: "脚步声从楼道转进了室内。" },
+    { id: "knocks", sound: "knock", line: "门铃没有响应。门板响了三下。", note: "值班室门外有人敲门。", allow: () => !state.quietLine },
+    { id: "dead-lamp", sound: "breaker", distortion: "dark", line: "应急照明暗下去时，有个东西还在原处反光。", note: "照明瞬降，电表无变化。" },
+    { id: "offside", sound: "relay", trace: "reflection", image: "threshold", line: "右侧反光比实际动作慢了半拍。", allow: (room) => ["lobby", "lift", "rooftop", "stair", "room404", "laundry"].includes(room) },
+    { id: "approach", sound: "breath", figure: true, line: "同一处遮挡在新一帧里离镜头更近。", note: "远端遮挡仍在移动。", allow: (room) => room !== "archive" },
+    { id: "spool", sound: "rewind", distortion: "hold", rewind: true, line: "时钟回到了 02:17。楼道里的脚步还在向前。", note: "系统钟瞬间回到签到时间。" },
+    { id: "behind", sound: "breath", line: "风从麦克风背面过来。麦克风另一面贴着墙。", allow: (room) => ["utility", "basement", "stair", "booth", "room404"].includes(room) },
+    { id: "dryer", sound: "knock", figure: true, line: "晾衣绳绷直了。只有最后一个夹子还在晃。", allow: (room) => room === "laundry" },
+    { id: "carbon", sound: "paper", trace: "reflection", image: "copier-face", line: "档案桌多出一份当天的纸。墨迹正在向里渗。", allow: (room) => room === "archive" },
+    { id: "roof", sound: "relay", trace: "reflection", image: "rain-glass", line: "门上原本只有水痕。水从玻璃内侧流下去了。", allow: (room) => room === "rooftop" },
+    { id: "low-voice", voice: "basement", line: "一条未登记分机从关机状态发出回呼。", note: "接收到未知分机。", allow: (room) => !state.quietLine && ["utility", "basement", "booth"].includes(room) },
+    { id: "lift-bell", sound: "chime", voice: "lift", line: "电梯提示已到达第四层。轿厢里的人声还在一楼。", allow: (room) => room === "lift" },
+    { id: "return", sound: "footsteps", line: "有人折回来，停在你刚才查过的那一处。", note: "已检查地点再次出现移动信号。", allow: () => state.visited.length >= 3 },
+    { id: "quiet", sound: "power", distortion: "dark", line: "电器声都停了半拍。随后才听见门口还有人在走。", muteRoom: true, allow: () => state.heat > 3 },
+    { id: "second-card", sound: "paper", line: "登记机记录了第二次签到。工号仍然是 041。", note: "同一工号出现在两个机位。" },
+    { id: "key", sound: "key", line: "锁孔转动后，值班台上的那把钥匙自己歪了一点。", allow: (room) => room === "booth" },
+    { id: "watch", sound: "breath", figure: true, line: "那个轮廓一直在雨里等你切回来。", allow: (room) => room === state.caseFile.intrusion },
   ];
 
-  function nextAmbient() {
-    const eligible = ambient.filter((cue) => cue.earliest <= state.stage
-      && cue.key !== state.ambientPrevious
-      && (!cue.rooms || cue.rooms.includes(state.camera))
-      && (!cue.linger || state.elapsed - state.cameraAt > 10000));
-    const unseen = eligible.filter((cue) => !state.seen.has("ambient-" + cue.key));
-    const choices = unseen.length ? unseen : eligible;
-    state.nextAmbient = state.elapsed + 7000 + Math.random() * 9800;
-    if (!choices.length) return;
-    const cue = choices[Math.floor(Math.random() * choices.length)];
-    state.ambientPrevious = cue.key;
-    state.seen.add("ambient-" + cue.key);
-    cue.run();
+  function later(delay, run) {
+    pending.push({ due: state.elapsed + delay, run });
+    pending.sort((a, b) => a.due - b.due);
   }
 
-  function frame(now) {
-    const delta = lastFrame === null ? 0 : Math.min(now - lastFrame, 120);
-    lastFrame = now;
-    if (running() && !paused()) {
-      state.elapsed += delta;
-      if (state.scareUntil && state.elapsed >= state.scareUntil) clearScare();
-      if (state.signalUntil && state.elapsed >= state.signalUntil) {
-        state.signalUntil = 0;
-        ui["signal-note"].hidden = true;
-      }
-      if (state.glitch && state.elapsed >= state.glitchUntil) {
-        state.glitch = "";
-        updateCameraEffects();
-      }
-      if (state.feedUntil && state.elapsed >= state.feedUntil) {
-        state.feedUntil = 0;
-        updateCameraEffects();
-      }
-      while (queue.length && queue[0].at <= state.elapsed) {
-        const job = queue.shift();
-        if (job.stage === null || state.stage === job.stage) job.run();
-      }
-      if (interactive() && !state.busy && state.elapsed >= state.nextAmbient
-          && state.elapsed - state.cameraAt > 2300 && state.elapsed - state.lastControlAt > 2800) {
-        nextAmbient();
-      }
-      renderClock();
-    }
-    requestAnimationFrame(frame);
+  function clearScene() {
+    sceneEffect = null;
+    ui.system.removeAttribute("data-alarm");
+    if (state && !ending) ui["system-status"].textContent = "本班终端在线";
+    paintScene();
   }
+
+  function sceneCue(details) {
+    if (!state || ending) return;
+    sceneEffect = { ...details, room: contextRoom(), until: state.elapsed + (details.duration || 3800) };
+    if (details.rewind || details.alert) {
+      ui.system.dataset.alarm = "";
+      ui["system-status"].textContent = details.rewind ? "终端时钟失步" : "监控信号异常";
+    }
+    paintScene();
+  }
+
+  function paintScene() {
+    if (!state) return;
+    const scene = ui["page-content"].querySelector(".scene");
+    if (!scene) return;
+    const room = scene.dataset.room;
+    const effect = sceneEffect?.room === room ? sceneEffect : null;
+    const figure = state.discoveries[room];
+    scene.toggleAttribute("data-lamp-off", route === "building" && state.lampOff);
+    if (figure) scene.dataset.figure = figure;
+    else scene.removeAttribute("data-figure");
+    if (effect?.distortion) scene.dataset.distortion = effect.distortion;
+    else scene.removeAttribute("data-distortion");
+    if (effect?.trace) {
+      scene.dataset.trace = effect.trace;
+      scene.style.setProperty("--trace-image", asset(effect.image));
+      scene.style.setProperty("--trace-time", (effect.duration || 3600) + "ms");
+    } else {
+      scene.removeAttribute("data-trace");
+      scene.style.removeProperty("--trace-image");
+    }
+    const message = scene.querySelector(".scene-message");
+    message.hidden = !effect?.message;
+    if (effect?.message) message.textContent = effect.message;
+  }
+
+  function canManifest() {
+    return !preferences.gentle && !resultQueued && state.manifestations < 5 && state.elapsed >= state.nextScare;
+  }
+
+  function manifest(mode) {
+    if (!canManifest()) return;
+    const room = contextRoom();
+    const entities = {
+      lobby: ["rain-glass", "visitor"], hall: ["visitor", "wet-eye"], lift: ["mask", "wet-eye"],
+      basement: ["ceiling-face", "mask"], switchroom: ["panel-hand", "ceiling-face"],
+      archive: ["copier-face", "mask"], rooftop: ["rain-glass", "wet-eye"],
+      stair: ["ceiling-face", "wet-eye"], laundry: ["rain-glass", "panel-hand"],
+      room404: ["visitor", "ceiling-face"], booth: ["wet-eye", "rain-glass"], utility: ["panel-hand", "mask"],
+    };
+    const entity = pick(entities[room]);
+    const full = state.fullCount < 2 && Math.random() < (mode === "lens" ? .51 : .45);
+    state.manifestations++;
+    state.nextScare = state.elapsed + span(18000, 34500);
+    state.discoveries[room] = mode === "lens" ? "far" : "near";
+    const line = mode === "lens" ? "门外信号断开" : cameraCode(room) + " · 拾音过载";
+    if (full) {
+      state.fullCount++;
+      if (ui.detail.open) ui.detail.close();
+      ui.scare.dataset.form = mode === "lens" ? "lens" : entity === "ceiling-face" ? "overhead"
+        : entity === "rain-glass" ? "glass" : "rush";
+      ui.scare.style.setProperty("--entity", asset(entity));
+      ui.scare.querySelector(".scare-caption").textContent = line;
+      ui.scare.hidden = false;
+      scareUntil = state.elapsed + 920;
+    } else if (ui.detail.open) {
+      const lens = ui["detail-body"].querySelector(".lens");
+      if (lens) lens.style.setProperty("--lens", asset(entity));
+    } else {
+      sceneCue({ trace: Math.random() < .63 ? "edge" : "negative", image: entity, distortion: "drag",
+        message: line, duration: 1150, alert: true });
+    }
+    shiftAudio.sting(entity === "ceiling-face" ? "overhead" : mode === "lens" ? "squeeze" : "glass");
+    log("画面里有东西靠得太近，拾音器短暂失真。", true);
+    save();
+  }
+
+  function director() {
+    const room = contextRoom();
+    const highRisk = room === state.caseFile.intrusion || ["basement", "stair", "room404", "utility"].includes(room);
+    const cover = route === "building" && state.lampOff ? .15 : 0;
+    const tension = Math.min(.79, .32 + (highRisk ? .22 : 0) + state.heat * .045 - cover);
+    nextCue = state.elapsed + span(4800, 9400);
+    if (route !== "logbook" && canManifest() && Math.random() < tension) {
+      manifest("scene");
+      return;
+    }
+    const relevant = incidents.filter((incident) => !incident.allow || incident.allow(room));
+    const pool = relevant.filter(({ id }) => !recentCues.includes(id));
+    const cue = pick(pool.length ? pool : relevant);
+    recentCues = [...recentCues.slice(-4), cue.id];
+    if (cue.figure) state.discoveries[room] = state.discoveries[room] === "far" ? "near" : "far";
+    if (cue.sound) shiftAudio.effect(cue.sound);
+    if (cue.muteRoom) shiftAudio.blackout();
+    if (cue.voice && state.elapsed - (state.lastVoiceAt ?? -7000) >= 5700) play(voices[cue.voice]);
+    sceneCue({ message: cue.line, distortion: cue.distortion, trace: cue.trace,
+      image: cue.image, rewind: cue.rewind, duration: 3850 });
+    if (cue.note) log(cue.note, Boolean(cue.rewind || cue.voice));
+    else if (route === "logbook") log(cue.line);
+  }
+
+  function tick(now) {
+    const delta = lastFrame === null ? 0 : Math.min(now - lastFrame, 140);
+    lastFrame = now;
+    if (state && !ending && !paused()) {
+      state.elapsed += delta;
+      if (scareUntil && state.elapsed >= scareUntil) {
+        ui.scare.hidden = true;
+        scareUntil = 0;
+      }
+      if (sceneEffect && state.elapsed >= sceneEffect.until) clearScene();
+      while (pending.length && pending[0].due <= state.elapsed) pending.shift().run();
+      if (resultQueued && state.elapsed >= finishesAt) {
+        endNow();
+      } else if (!resultQueued && !ui.detail.open && state.elapsed >= nextCue
+          && state.elapsed - roomSince >= 2450 && state.elapsed - lastControlAt >= 2130 && ui.scare.hidden) {
+        director();
+      }
+      const at = timeText();
+      if (ui.clock.textContent !== at) {
+        ui.clock.textContent = at;
+        ui.clock.dateTime = at;
+      }
+      if (state.elapsed >= saveAt) save();
+    }
+    requestAnimationFrame(tick);
+  }
+
+  const commands = {
+    camera: (id) => navigate("monitor", id),
+    visit: (id) => navigate("building", id),
+    "field-clue": pickup,
+    inspect,
+    lamp: switchLamp,
+    sample: collectFrames,
+    "mark-feed": flagFeed,
+    "check-slip": checkSlip,
+    listen,
+    trust: identifyTape,
+    breaker: toggleBreaker,
+    isolate,
+    tune,
+    "probe-line": () => checkRadio(),
+    connect: () => checkRadio(true),
+    peephole: showPeephole,
+    finish: scheduleEnding,
+  };
+
+  ui["settings-button"].addEventListener("click", showSettings);
+  ui.volume.addEventListener("input", () => {
+    preferences.volume = Number(ui.volume.value);
+    applySettings();
+  });
+  ui.mute.addEventListener("change", () => {
+    preferences.muted = ui.mute.checked;
+    if (!preferences.muted && state) shiftAudio.unlock();
+    applySettings();
+  });
+  ui.gentle.addEventListener("change", () => {
+    preferences.gentle = ui.gentle.checked;
+    applySettings();
+  });
+  ui.settings.addEventListener("close", syncAudio);
 
   function showSettings() {
     if (ui.settings.open) return;
-    if (ui.rules.open) ui.rules.close();
-    if (ui["door-view"].open) ui["door-view"].close();
-    if (!ui.scare.hidden) clearScare();
+    if (ui.detail.open) ui.detail.close();
+    ui.scare.hidden = true;
+    scareUntil = 0;
     ui.settings.showModal();
     syncAudio();
   }
 
-  function showRules() {
-    if (ui.rules.open || !ui.scare.hidden) return;
-    ui.rules.showModal();
-    syncAudio();
-  }
+  document.addEventListener("click", (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    const page = event.target.closest("a[data-page]");
+    if (page) {
+      event.preventDefault();
+      navigate(page.dataset.page, page.dataset.arg);
+      return;
+    }
+    const item = event.target.closest("button[data-command]");
+    if (!item || item.disabled) return;
+    const { command, arg } = item.dataset;
+    if (command === "close-dialog") {
+      item.closest("dialog")?.close();
+      return;
+    }
+    if (command === "start" || command === "resume" || command === "restart") {
+      begin(command === "resume" ? "resume" : arg);
+      return;
+    }
+    if (!state || ending || resultQueued || paused() || !ui.scare.hidden || ui.detail.open || !owns(commands, command)) return;
+    lastControlAt = state.elapsed;
+    commands[command](arg);
+  });
 
-  ui["start"].addEventListener("click", () => start());
-  ui["resume-shift"].addEventListener("click", () => start("resume"));
-  ui["field-clue"].addEventListener("click", readFieldClue);
-  ui["notes-button"].addEventListener("click", showNotes);
-  ui["start-muted"].addEventListener("click", () => start("mute"));
-  ui["start-gentle"].addEventListener("click", () => start("gentle"));
-  ui["settings-button"].addEventListener("click", showSettings);
-  ui["rule-button"].addEventListener("click", showRules);
-  ui.peephole.addEventListener("click", openPeephole);
-  ui["close-playback"].addEventListener("click", hidePlayback);
-  ui.restart.addEventListener("click", () => {
-    resetState();
-    ui.start.focus();
-  });
-  ui.volume.addEventListener("input", () => {
-    settings.volume = Number(ui.volume.value);
-    applySettings();
-  });
-  ui.mute.addEventListener("change", () => {
-    settings.muted = ui.mute.checked;
-    if (running() && !settings.muted) audio.unlock();
-    applySettings();
-  });
-  ui.gentle.addEventListener("change", () => {
-    settings.gentle = ui.gentle.checked;
-    applySettings();
-  });
-  ui.actions.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-action]");
-    if (!button || button.disabled || !interactive()) return;
-    const id = button.dataset.action;
-    state.lastControlAt = state.elapsed;
-    if (Object.hasOwn(actions, id)) actions[id]();
-    else extensionAction(id);
-  });
-  for (const button of channels) {
-    button.addEventListener("click", () => selectCamera(Number(button.dataset.camera)));
-  }
-  for (const button of document.querySelectorAll("[data-close]")) {
-    button.addEventListener("click", () => byId(button.dataset.close).close());
-  }
-  for (const dialog of dialogs) dialog.addEventListener("close", syncAudio);
-  document.addEventListener("visibilitychange", () => {
-    lastFrame = null;
-    if (document.hidden && !ui.scare.hidden) clearScare();
-    syncAudio();
-  });
   document.addEventListener("keydown", (event) => {
-    if (event.repeat || event.altKey || event.metaKey || event.ctrlKey) return;
-    if (dialogs.some((dialog) => dialog.open)) return;
+    if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || ui.settings.open || ui.detail.open) return;
     if (event.key === "Escape") {
       event.preventDefault();
       showSettings();
-    } else if (/^[1-8]$/.test(event.key)) {
-      selectCamera(Number(event.key) - 1);
-    } else if (event.key.toLowerCase() === "v") {
-      openPeephole();
     }
+    if (!state || ending || resultQueued || !ui.scare.hidden || paused()) return;
+    if (route === "monitor" && /^[1-9]$/.test(event.key)) navigate("monitor", rooms[Number(event.key) - 1].id);
+    if (event.key.toLowerCase() === "v") showPeephole();
   });
 
-  ui["camera-shadow"].style.setProperty("--shadow", asset("shadow"));
-  resetState();
-  applySettings();
-  requestAnimationFrame(frame);
-  for (const imageName of new Set([...cameras.map((room) => room.image), ...Object.values(scares).map((scene) => scene.image), "copier-face", "panel-hand", "threshold"])) {
-    const image = new Image();
-    image.src = "assets/" + imageName + ".webp";
+  window.addEventListener("popstate", () => {
+    route = routeFromLocation();
+    if (state && !ending) {
+      roomSince = lastControlAt = state.elapsed;
+      if (route === "building") arrive();
+      clearScene();
+      setRoomSound();
+      save();
+    }
+    render(true);
+  });
+  window.addEventListener("pagehide", save);
+  document.addEventListener("visibilitychange", () => {
+    lastFrame = null;
+    if (document.hidden) {
+      ui.scare.hidden = true;
+      scareUntil = 0;
+      save();
+    }
+    syncAudio();
+  });
+
+  if (route === "logbook" && !saved) {
+    const completed = read(completedKey);
+    if (completed?.record?.caseFile?.version === 1 && Array.isArray(completed.record.solved) && owns(endings, completed.result)) {
+      state = restore(completed.record);
+      ending = completed.result;
+      updateEndingCopy();
+    }
   }
+  applySettings();
+  render();
+  requestAnimationFrame(tick);
+
 })();

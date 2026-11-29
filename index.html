@@ -3,175 +3,102 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101311">
-  <meta name="description" content="白榆公寓的夜班从 02:17 开始。核对监控、回听对讲，天亮前把这一班交出去。">
-  <title>夜班交接 · 白榆公寓</title>
+  <meta name="theme-color" content="#101511">
+  <meta name="description" content="凌晨 02:17，白榆公寓夜班开始。自由巡查，追查信号，决定怎样离开。">
+  <base href="./">
+  <title>夜班交接 · 监控台</title>
   <link rel="icon" href="assets/signal.svg" type="image/svg+xml">
-  <link rel="preload" href="assets/lobby.webp" as="image">
-  <link rel="stylesheet" href="style.css?v=2">
-  <script defer src="audio.js?v=2"></script>
-  <script defer src="game.js?v=2"></script>
+  <link rel="stylesheet" href="style.css?v=3">
+  <script defer src="audio.js?v=3"></script>
+  <script defer src="case-data.js?v=3"></script>
+  <script defer src="game.js?v=3"></script>
 </head>
 <body>
-  <a class="skip" href="#console">跳到监控台</a>
+  <a class="skip" href="#main">跳到游戏</a>
   <header class="masthead">
     <div class="mast-inner">
-      <div class="brand">
+      <a class="brand" data-page="monitor" href="./" aria-label="白榆公寓监控台">
         <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b></span>
-        <span><strong>白榆公寓</strong><small>物业监控终端</small></span>
-      </div>
-      <div class="system"><span class="status-dot"></span><span id="system-status">本地信号正常</span></div>
-      <button class="settings-button" id="settings-button" type="button"><span aria-hidden="true">⚙</span> 设置 <kbd>Esc</kbd></button>
+        <span><strong>白榆公寓</strong><small>夜间值守系统</small></span>
+      </a>
+      <div class="system" id="system"><i class="status-dot"></i><span id="system-status">值守终端待机</span></div>
+      <button class="settings-button" id="settings-button" type="button">设置 <kbd>Esc</kbd></button>
     </div>
+    <nav class="mast-inner navigation" aria-label="值守终端页面">
+      <a data-page="monitor" href="./">监控台</a>
+      <a data-page="building" href="building/">楼层巡查</a>
+      <a data-page="archive" href="archive/">档案室</a>
+      <a data-page="maintenance" href="maintenance/">维修间</a>
+      <a data-page="dispatch" href="dispatch/">调度台</a>
+      <a data-page="logbook" href="logbook/">值守记录</a>
+    </nav>
   </header>
 
-  <main class="shell" id="console">
-    <div class="introduction">
+  <main class="shell" id="main">
+    <header class="page-intro">
       <div>
-        <p class="eyebrow"><span></span> 白榆公寓夜间值守记录</p>
-        <h1>夜班<span>交接</span></h1>
-        <p class="premise">上一班把值班室的椅子搬到了门后。交接单上只有一句话：今晚没有访客。</p>
+        <p class="eyebrow" id="page-kicker">白榆公寓夜间值守记录</p>
+        <h1 id="page-title" tabindex="-1">夜班交接</h1>
+        <p id="page-description">凌晨 02:17，上一班的椅子还抵在门后。</p>
       </div>
-      <div class="shift-clock">
-        <span>值班室本地时间</span>
-        <time id="clock">02:17<span>:00</span></time>
+      <div class="shift-clock"><span>值班室时钟</span><time id="clock">02:17:00</time></div>
+    </header>
+    <section id="boot" class="boot">
+      <div>
+        <h2>接班人，<br>请确认你独自值守。</h2>
+        <p>任选地点巡查。每次接班，线索和异常都会变化。</p>
+        <p class="content-note">含偶发突脸、画面失真和突然音效。</p>
+        <div class="boot-controls">
+          <button class="primary" data-command="start" type="button">开始值守</button>
+          <button class="secondary" data-command="resume" type="button" hidden id="resume-button">继续上一班</button>
+          <button class="text-button" data-command="start" data-arg="mute" type="button">静音开始</button>
+          <button class="text-button" data-command="start" data-arg="gentle" type="button">降低惊吓后开始</button>
+        </div>
+      </div>
+    </section>
+    <section class="outcome side-card" id="outcome" hidden>
+      <p class="eyebrow" id="end-label"></p>
+      <h2 tabindex="-1" id="end-title"></h2>
+      <p id="end-story"></p>
+      <p id="end-count"></p>
+      <div class="action-row">
+        <button class="primary" data-command="restart" type="button">回来接下一班</button>
+        <a class="secondary" data-page="logbook" href="logbook/">查看本班记录</a>
+      </div>
+    </section>
+    <div id="workspace" hidden>
+      <div class="workspace-grid">
+        <div id="page-content"></div>
+        <aside class="sidebar" aria-label="本班状态">
+          <section class="side-card" id="shift-status"></section>
+          <section class="side-card feedback-card">
+            <h2>终端消息</h2>
+            <p id="feedback" role="status" aria-live="polite">等待操作。</p>
+          </section>
+          <section class="side-card" id="recent-events"></section>
+        </aside>
       </div>
     </div>
-
-    <div class="console-grid">
-      <section class="monitor-panel" aria-label="实时监控">
-        <div class="panel-bar">
-          <h2><span class="monitor-mark" aria-hidden="true"></span>实时监控</h2>
-          <span id="connection">4 路信号在线</span>
-        </div>
-        <figure class="viewfinder" id="viewfinder">
-          <div id="camera-art" class="camera-art" aria-hidden="true"></div>
-          <div class="camera-shadow" id="camera-shadow" aria-hidden="true"></div>
-          <div class="cam-creep" id="camera-creep" aria-hidden="true"></div>
-          <div class="camera-lines" aria-hidden="true"></div>
-          <div class="noise" aria-hidden="true"></div>
-          <span class="corner tl" aria-hidden="true"></span><span class="corner tr" aria-hidden="true"></span>
-          <span class="corner bl" aria-hidden="true"></span><span class="corner br" aria-hidden="true"></span>
-          <div class="feed-meta">
-            <span id="camera-code">CAM 01</span>
-            <span id="camera-rec"><i aria-hidden="true"></i> REC</span>
-          </div>
-          <div class="signal-note" id="signal-note" hidden></div>
-          <figcaption><span id="camera-location">一楼门厅</span><span id="camera-quality">夜间模式</span></figcaption>
-          <div class="standby overlay" id="standby">
-            <div class="standby-card">
-              <p class="eyebrow"><span></span> 值班终端待机</p>
-              <h2>接班人，<br>请确认你独自值守。</h2>
-              <p class="content-note">含突然音效和偶发惊吓。建议先调低音量。</p>
-              <button class="primary" id="start" type="button">开始值守</button>
-              <button class="secondary resume-shift" id="resume-shift" type="button" hidden></button>
-              <div class="start-options">
-                <button class="text-button" id="start-muted" type="button">静音开始</button>
-                <span aria-hidden="true"></span>
-                <button class="text-button" id="start-gentle" type="button">降低惊吓后开始</button>
-              </div>
-            </div>
-          </div>
-          <div class="end-screen overlay" id="end-screen" hidden>
-            <div class="standby-card">
-              <p class="eyebrow"><span></span> <span id="end-label"></span></p>
-              <h2 id="ending-title" tabindex="-1"></h2>
-              <p id="ending-text"></p>
-              <p class="ending-count" id="ending-count"></p>
-              <button class="primary" id="restart" type="button">回到 02:17</button>
-            </div>
-          </div>
-        </figure>
-
-        <div class="channels" aria-label="切换摄像头">
-          <button type="button" class="channel current" data-camera="0" aria-pressed="true" disabled><kbd>1</kbd><span><small>CAM 01</small><strong>一楼门厅</strong></span></button>
-          <button type="button" class="channel" data-camera="1" aria-pressed="false" disabled><kbd>2</kbd><span><small>CAM 02</small><strong>四楼走廊</strong></span></button>
-          <button type="button" class="channel" data-camera="2" aria-pressed="false" disabled><kbd>3</kbd><span><small>CAM 03</small><strong>电梯轿厢</strong></span></button>
-          <button type="button" class="channel" data-camera="3" aria-pressed="false" disabled><kbd>4</kbd><span><small>CAM 04</small><strong>负一层</strong></span></button>
-          <button type="button" class="channel" data-camera="4" aria-pressed="false" hidden disabled><kbd>5</kbd><span><small>CAM 05</small><strong>配电间</strong></span></button>
-          <button type="button" class="channel" data-camera="5" aria-pressed="false" hidden disabled><kbd>6</kbd><span><small>CAM 06</small><strong>档案室</strong></span></button>
-          <button type="button" class="channel" data-camera="6" aria-pressed="false" hidden disabled><kbd>7</kbd><span><small>CAM 07</small><strong>天台</strong></span></button>
-          <button type="button" class="channel" data-camera="7" aria-pressed="false" hidden disabled><kbd>8</kbd><span><small>CAM 08</small><strong>备用楼梯</strong></span></button>
-        </div>
-
-        <div class="playback" id="playback" hidden>
-          <div class="waveform" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div>
-          <div>
-            <strong id="playback-label">对讲回放</strong>
-            <p id="transcript" aria-live="polite"></p>
-          </div>
-          <button class="icon-button" id="close-playback" aria-label="关闭回放" type="button">×</button>
-        </div>
-        <div class="bottom-strip">
-          <span><kbd>1</kbd>–<kbd id="last-channel">4</kbd> 切换机位 <span class="key-divider"></span><kbd>Esc</kbd> 暂停</span>
-          <button class="text-button" id="rule-button" type="button">查看交接守则</button>
-        </div>
-      </section>
-
-      <aside class="console-side" aria-label="值班记录与操作">
-        <section class="side-card task-card">
-          <p id="chapter" class="chapter">夜间巡查</p>
-          <div class="card-top"><h2>值守任务</h2><span id="task-count">00 / 11</span></div>
-          <div class="progress-track" id="progress" role="progressbar" aria-label="值守进度" aria-valuemin="0" aria-valuemax="11" aria-valuenow="0"><div></div></div>
-          <p id="objective" aria-live="polite">接班后，按监控终端的提示完成这一轮巡查。</p>
-          <div class="actions" id="actions">
-            <button class="action-button" type="button" disabled>核对门厅画面</button>
-          </div>
-        </section>
-        <section class="side-card evidence-card" id="evidence-card" hidden>
-          <div class="card-top"><h2>桌面记录</h2><span id="evidence-count"></span></div>
-          <button class="secondary" id="field-clue" type="button" hidden></button>
-          <button class="text-button" id="notes-button" type="button" disabled>翻看已记下的线索</button>
-        </section>
-        <section class="side-card log-card">
-          <div class="card-top"><h2>事件记录</h2><span>最近 6 条</span></div>
-          <ol id="log" role="log" aria-live="polite" aria-relevant="additions">
-            <li><time>02:17</time><span>夜班终端进入待机。</span></li>
-          </ol>
-        </section>
-        <section class="side-card intercom-card">
-          <div class="card-top"><h2>值班室门禁</h2><span id="door-state"><i></i> 已反锁</span></div>
-          <button class="secondary" type="button" id="peephole" disabled><span aria-hidden="true">◉</span> 查看猫眼 <kbd>V</kbd></button>
-        </section>
-      </aside>
-    </div>
+    <noscript><p>终端需要启用 JavaScript 才能开始值守。</p></noscript>
     <footer><span>白榆公寓 · 夜班值守系统</span><span>虚构互动恐怖游戏</span></footer>
   </main>
 
-  <div id="scare" class="scare" aria-hidden="true" hidden>
+  <dialog id="settings" aria-labelledby="settings-title">
+    <div class="dialog-head"><h2 id="settings-title">值守设置</h2><button class="icon-button" data-command="close-dialog" type="button" aria-label="关闭设置">×</button></div>
+    <label class="range-label" for="volume">音量 <output id="volume-value" for="volume">50%</output></label>
+    <input type="range" id="volume" min="0" max="100" value="50">
+    <label class="toggle"><span>静音</span><input type="checkbox" id="mute"></label>
+    <label class="toggle"><span>降低惊吓 <small>减少突然的画面和音效。</small></span><input type="checkbox" id="gentle"></label>
+    <button class="primary dialog-button" data-command="close-dialog" type="button">返回值守</button>
+  </dialog>
+
+  <dialog id="detail" aria-labelledby="detail-title">
+    <div class="dialog-head"><h2 id="detail-title"></h2><button class="icon-button" data-command="close-dialog" type="button" aria-label="关闭查看">×</button></div>
+    <div id="detail-body"></div>
+    <button class="secondary dialog-button" data-command="close-dialog" type="button">收起</button>
+  </dialog>
+  <div class="scare" id="scare" aria-hidden="true" hidden>
     <div class="scare-art"></div><div class="scare-lines"></div><div class="scare-caption"></div>
   </div>
-
-  <dialog id="settings" aria-labelledby="settings-title">
-    <div class="dialog-head"><h2 id="settings-title">值守设置</h2><button class="icon-button" value="close" data-close="settings" type="button" aria-label="关闭设置">×</button></div>
-    <label class="range-label" for="volume">音量 <output id="volume-value" for="volume">55%</output></label>
-    <input type="range" id="volume" min="0" max="100" value="55" step="1">
-    <label class="toggle"><span>静音</span><input type="checkbox" id="mute"></label>
-    <label class="toggle"><span>降低惊吓 <small>柔化画面变化、抑制突然音量峰值。</small></span><input type="checkbox" id="gentle"></label>
-    <button class="primary dialog-button" data-close="settings" type="button">返回监控台</button>
-  </dialog>
-
-  <dialog id="rules" aria-labelledby="rules-title">
-    <div class="dialog-head"><h2 id="rules-title">前班交接守则</h2><button class="icon-button" data-close="rules" type="button" aria-label="关闭守则">×</button></div>
-    <ol class="rules-list">
-      <li>先核对一楼，再查四楼住户登记。只登记看清楚的东西。</li>
-      <li>负一层的值班室分机九年前就拆了。听见自己的声音时，关掉对讲。</li>
-      <li>上一班只用钥匙。谁在门外叫你的工号，都别给它开门。</li>
-    </ol>
-    <button class="primary dialog-button" data-close="rules" type="button">收起交接单</button>
-  </dialog>
-
-  <dialog id="notes" aria-labelledby="notes-title">
-    <div class="dialog-head"><h2 id="notes-title">桌面记录</h2><button class="icon-button" data-close="notes" type="button" aria-label="关闭线索">×</button></div>
-    <dl id="notes-list" class="notes-list"></dl>
-    <button class="primary dialog-button" data-close="notes" type="button">放回桌面</button>
-  </dialog>
-
-  <dialog id="door-view" class="door-view" aria-labelledby="door-title">
-    <div class="dialog-head"><h2 id="door-title">值班室猫眼</h2><button class="icon-button" data-close="door-view" type="button" aria-label="离开猫眼">×</button></div>
-    <div id="lens" class="lens" aria-hidden="true"></div>
-    <p id="door-description"></p>
-    <button class="secondary dialog-button" data-close="door-view" type="button">离开猫眼</button>
-  </dialog>
 </body>
 </html>

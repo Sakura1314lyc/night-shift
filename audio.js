@@ -34,6 +34,8 @@ class ShiftAudio {
     limiter.attack.value = 0.004;
     limiter.release.value = 0.25;
     this.master.connect(limiter).connect(ctx.destination);
+    this.ambience = ctx.createGain();
+    this.ambience.connect(this.master);
 
     this.staticBuffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const white = this.staticBuffer.getChannelData(0);
@@ -48,7 +50,7 @@ class ShiftAudio {
     rainFilter.type = "bandpass";
     rainFilter.frequency.value = 990;
     rainFilter.Q.value = 0.47;
-    rainSource.connect(rainFilter).connect(this.rain).connect(this.master);
+    rainSource.connect(rainFilter).connect(this.rain).connect(this.ambience);
     rainSource.start();
 
     this.hum = ctx.createGain();
@@ -62,7 +64,7 @@ class ShiftAudio {
       motor.connect(strength).connect(this.hum);
       motor.start();
     }
-    this.hum.connect(this.master);
+    this.hum.connect(this.ambience);
   }
 
   mix({ volume = this.volume, muted = this.muted, gentle = this.gentle, paused = this.paused } = {}) {
@@ -78,8 +80,8 @@ class ShiftAudio {
   room(index, phase) {
     if (!this.context) return;
     const now = this.context.currentTime;
-    const rain = [0.22, 0.12, 0.09, 0.072, 0.047, 0.058, 0.33, 0.13];
-    const cutoffs = [920, 710, 430, 540, 440, 720, 1130, 660];
+    const rain = [0.22, 0.12, 0.09, 0.072, 0.047, 0.058, 0.33, 0.13, 0.17, 0.056, 0.075, 0.035];
+    const cutoffs = [920, 710, 430, 540, 440, 720, 1130, 660, 520, 740, 570, 440];
     this.rain.gain.setTargetAtTime(rain[index], now, 0.38);
     this.rainFilter.frequency.setTargetAtTime(cutoffs[index], now, 0.31);
     this.hum.gain.setTargetAtTime(0.033 + Math.min(phase, 7) * 0.005 + (index === 4 ? 0.055 : 0), now, 0.57);
@@ -192,9 +194,18 @@ class ShiftAudio {
     }
   }
 
+  blackout() {
+    if (!this.context || this.muted || this.paused) return;
+    const now = this.context.currentTime;
+    const gain = this.ambience.gain;
+    gain.cancelScheduledValues(now);
+    gain.setTargetAtTime(0.06, now, 0.13);
+    gain.setTargetAtTime(1, now + 1.35, 0.39);
+  }
+
   radio(channel, clear) {
     if (!this.context || this.muted || this.paused) return;
-    const pan = (channel - 1) * 0.57;
+    const pan = (channel - 1.5) * 0.5;
     this.noise({ hz: clear ? 1280 : 2440 + channel * 430, q: clear ? 1.12 : 2.4,
       duration: 0.68, attack: 0.15, amount: clear ? 0.075 : 0.16, pan });
     this.tone({ start: 225 + channel * 150, end: 166 + channel * 85,
@@ -223,7 +234,10 @@ class ShiftAudio {
           return response.arrayBuffer();
         })
         .then((bytes) => this.context.decodeAudioData(bytes))
-        .catch(() => null);
+        .catch(() => {
+          this.voices.delete(name);
+          return null;
+        });
       this.voices.set(name, load);
     }
     return this.voices.get(name);
